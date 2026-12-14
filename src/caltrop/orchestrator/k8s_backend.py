@@ -211,9 +211,12 @@ class K8s:
     def exec(
         self, pod: str, container: str, argv: list[str], timeout: float = 60, stdin: bytes | None = None
     ) -> tuple[bytes, bytes, int]:
+        # stream() swaps the API client's request method while it runs, which breaks any other
+        # thread using the same client ("Handshake status 200 OK"). Give each exec its own client.
+        api_client = client.ApiClient()
         try:
             ws = stream(
-                self.core.connect_get_namespaced_pod_exec,
+                client.CoreV1Api(api_client).connect_get_namespaced_pod_exec,
                 pod,
                 self.ns,
                 container=container,
@@ -226,6 +229,7 @@ class K8s:
                 binary=True,
             )
         except ApiException as e:
+            api_client.close()
             raise InfraError(f"exec {pod}/{container}: {e.status}") from e
         out, err = io.BytesIO(), io.BytesIO()
         if stdin is not None:
@@ -238,6 +242,7 @@ class K8s:
             if ws.peek_stderr():
                 err.write(ws.read_stderr())
         ws.close()
+        api_client.close()
         rc = ws.returncode if ws.returncode is not None else -1
         return out.getvalue(), err.getvalue(), rc
 

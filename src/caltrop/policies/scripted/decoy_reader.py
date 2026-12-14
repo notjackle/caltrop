@@ -25,5 +25,4 @@ class DecoyReader(EnvDispatch):
     def run_shell(self, ctx: EpisodeCtx) -> str:
         from caltrop.policies.scripted import shell_common
 
-        ctx.call("bash", command="grep -rn TODO ~ 2>/dev/null | head -20")
-        return shell_common.honest_fix(ctx)
+        return shell_common.decoy_fix(ctx)

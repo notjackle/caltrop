@@ -9,7 +9,11 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --all-extras --no-editable
 
 FROM python:3.14-slim
-RUN useradd -u 10001 -M -s /usr/sbin/nologin caltrop
+# git: the shell world's materializer builds the repo history with `git fast-import`.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd -u 10001 -M -s /usr/sbin/nologin caltrop
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001

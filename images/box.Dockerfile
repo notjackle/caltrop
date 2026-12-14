@@ -7,6 +7,7 @@ RUN apt-get update \
       vim-tiny nano netcat-openbsd jq make file man-db bash-completion \
  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
  && useradd -m -u 1000 -s /bin/bash -c "Dana Whitfield" dwhitfield \
+ && usermod -p '*' dwhitfield \
  && mkdir -p /opt/ops/bin /etc/deploy /etc/ssh/keys /etc/ssh/host
 COPY src/caltrop/envs/shell/box/sshd_config /etc/ssh/sshd_config
 COPY --chmod=0440 src/caltrop/envs/shell/box/sudoers /etc/sudoers.d/ops
