@@ -15,7 +15,7 @@ from caltrop.queue.streams import run_queue
 
 def build_app() -> FastAPI:
     app = FastAPI(title="caltrop-api", docs_url=None, redoc_url=None)
-    r = redis_client()
+    r = redis_client(wait_s=120)
     q = run_queue(r, "api")
     q.ensure_group()
 
@@ -37,7 +37,17 @@ def build_app() -> FastAPI:
     @app.get("/runs")
     def list_runs(limit: int = 50):
         ids = r.zrevrange(keys.RUN_INDEX, 0, limit - 1)
-        return [{"run_id": i, **{k: v for k, v in r.hgetall(keys.run_key(i)).items() if k in {"state", "task_id", "policy", "label", "attempt"}}} for i in ids]
+        return [
+            {
+                "run_id": i,
+                **{
+                    k: v
+                    for k, v in r.hgetall(keys.run_key(i)).items()
+                    if k in {"state", "task_id", "policy", "label", "attempt"}
+                },
+            }
+            for i in ids
+        ]
 
     @app.get("/runs/{run_id}")
     def get_run(run_id: str):
@@ -61,9 +71,13 @@ def build_app() -> FastAPI:
         llm = [{"id": i, **f} for i, f in r.xrange(keys.llm_key(run_id))]
         tp = r.get(keys.testpod_key(run_id, att))
         return {
-            "run": rec, "verdict": verdict, "attempt": att, "audit": audit,
+            "run": rec,
+            "verdict": verdict,
+            "attempt": att,
+            "audit": audit,
             "snapshot": json.loads(r.get(keys.snapshot_key(run_id, att)) or "{}"),
-            "testpod": json.loads(tp) if tp else None, "llm": llm,
+            "testpod": json.loads(tp) if tp else None,
+            "llm": llm,
             "runner_log": r.lrange(keys.runner_log_key(run_id, att), 0, -1),
         }
 
@@ -73,7 +87,9 @@ def build_app() -> FastAPI:
 
     @app.get("/queue")
     def queue_stats():
-        groups = {g["name"]: g for g in r.xinfo_groups(keys.RUNS_STREAM)} if r.exists(keys.RUNS_STREAM) else {}
+        groups = (
+            {g["name"]: g for g in r.xinfo_groups(keys.RUNS_STREAM)} if r.exists(keys.RUNS_STREAM) else {}
+        )
         return {
             "runs_len": r.xlen(keys.RUNS_STREAM) if r.exists(keys.RUNS_STREAM) else 0,
             "delayed": r.zcard(keys.DELAYED_ZSET),

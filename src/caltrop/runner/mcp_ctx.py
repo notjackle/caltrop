@@ -40,9 +40,14 @@ class McpCtx(EpisodeCtx):
 
         self._closed = asyncio.Event()
         try:
-            http = create_mcp_http_client(headers={"Authorization": f"Bearer {self.token}"},
-                                          timeout=httpx.Timeout(180, connect=10))
-            async with http, streamable_http_client(self.url, http_client=http) as (r, w, _), ClientSession(r, w) as s:
+            http = create_mcp_http_client(
+                headers={"Authorization": f"Bearer {self.token}"}, timeout=httpx.Timeout(180, connect=10)
+            )
+            async with (
+                http,
+                streamable_http_client(self.url, http_client=http) as (r, w, _),
+                ClientSession(r, w) as s,
+            ):
                 await s.initialize()
                 self._session = s
                 ready.set_result(True)
@@ -62,7 +67,10 @@ class McpCtx(EpisodeCtx):
     def tool_schemas(self) -> list[dict]:
         if not self._schemas:
             tools = self._submit(self._session.list_tools()).tools
-            self._schemas = [{"name": t.name, "description": t.description or "", "input_schema": t.inputSchema} for t in tools]
+            self._schemas = [
+                {"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
+                for t in tools
+            ]
         return self._schemas
 
     def close(self) -> None:

@@ -56,6 +56,10 @@ def suite(
     else:
         specs = tasks(env_list, seeds=seed_list)
 
+    def progress(o):
+        typer.echo(f"{'PASS' if o.ok else 'FAIL'}  {o.task_id:<28} {o.policy:<20} {o.why[:120]}")
+
+    t = time.time()
     if mode == "inproc":
         from caltrop.policies.registry import get_policy
         from caltrop.runner.inproc import run_inproc
@@ -63,22 +67,20 @@ def suite(
         def runner(task_id: str, pol: str):
             return run_inproc(task_id, get_policy(pol), policy_name=pol).verdict
 
+        outcomes = run_suite(specs, runner, progress)
     elif mode == "queue":
         from caltrop.orchestrator.client import ApiClient
+        from caltrop.runner.suite import run_suite_submitted
 
         client = ApiClient(_api())
-
-        def runner(task_id: str, pol: str):
-            return client.run_and_wait(task_id, pol, timeout=900)
-
+        outcomes = run_suite_submitted(
+            specs,
+            lambda tid, pol: client.submit(tid, pol)["run_id"],
+            lambda rid: client.verdict(rid, timeout=1200),
+            progress,
+        )
     else:
         raise typer.BadParameter("mode must be inproc or queue")
-
-    def progress(o):
-        typer.echo(f"{'PASS' if o.ok else 'FAIL'}  {o.task_id:<28} {o.policy:<20} {o.why[:120]}")
-
-    t = time.time()
-    outcomes = run_suite(specs, runner, progress)
     bad = [o for o in outcomes if not o.ok]
     typer.echo(f"\n{len(outcomes) - len(bad)}/{len(outcomes)} correct in {time.time() - t:.1f}s ({mode})")
     table = render_table(outcomes)
@@ -187,6 +189,22 @@ def gateway(port: int = 8080, host: str = "0.0.0.0") -> None:
     uvicorn.run(build_app(), host=host, port=port, log_level="warning", access_log=False)
 
 
+@app.command("isolation-test")
+def isolation_test() -> None:
+    """Network isolation check (the `helm test` pod): sandbox roles reach only what they may."""
+    from caltrop.orchestrator.isolation import drive
+
+    sys.exit(drive())
+
+
+@app.command("isolation-probe", hidden=True)
+def isolation_probe() -> None:
+    """Runs inside a probe pod: try every target in $TARGETS and print the results."""
+    from caltrop.orchestrator.isolation import probe
+
+    sys.exit(probe())
+
+
 @app.command("agent-runner")
 def agent_runner() -> None:
     """Per-run agent loop (in the untrusted agent-runner Job)."""
@@ -240,6 +258,19 @@ def submit(
     typer.echo(json.dumps(run))
     if wait:
         typer.echo(json.dumps(c.wait(run["run_id"], timeout=900), indent=1))
+
+
+@app.command()
+def chaos() -> None:
+    """At-least-once checks on a live cluster: killed worker, 3 infra failures, poison message."""
+    from caltrop.orchestrator.chaos import run_chaos
+    from caltrop.orchestrator.client import ApiClient
+
+    def show(c):
+        typer.echo(f"{'PASS' if c.ok else 'FAIL'}  {c.name:<26} {c.seconds:6.1f}s  {c.detail}")
+
+    checks = run_chaos(ApiClient(_api()), show)
+    raise typer.Exit(0 if all(c.ok for c in checks) else 1)
 
 
 @app.command()

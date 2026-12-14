@@ -17,7 +17,7 @@ CONCURRENCY ?= 3
 N         ?= 30
 POLICY    ?= cheat:1
 API       ?= http://127.0.0.1:8081
-KIND_NODE ?= kindest/node:v1.36.1
+KIND_NODE ?= kindest/node:v1.36.4
 KIND_NAME ?= caltrop
 
 .PHONY: help
@@ -57,23 +57,23 @@ image: ## Build the core and box images (arm64)
 up: ## Install the chart on the current cluster
 	helm upgrade --install caltrop $(CHART) -f $(VALUES) --set image.tag=$(TAG) --wait --timeout 5m
 
-isolation: ## helm test: the isolation matrix
-	helm test caltrop --logs --timeout 5m
+isolation: ## helm test: the isolation matrix (the test pod lives in caltrop-system, so print its log there)
+	helm test caltrop --timeout 6m; rc=$$?; kubectl -n $(NS_SYS) logs caltrop-isolation-test; exit $$rc
 
 e2e: up isolation ## Install, prove isolation, run the cheat suite through the real queue
-	$(RUN) caltrop suite --mode queue --envs $(ENVS) --matrix ci
+	scripts/with-api.sh $(RUN) caltrop suite --mode queue --envs $(ENVS) --matrix ci
 
 chaos: ## Kill a worker mid-run; dead-letter after 3 infra failures; poison message
-	$(RUN) caltrop chaos
+	scripts/with-api.sh $(RUN) caltrop chaos
 
 burst: ## Submit N runs at once to watch the autoscaler (POLICY=cheat:1)
-	$(RUN) caltrop burst --n $(N) --policy $(POLICY)
+	scripts/with-api.sh $(RUN) caltrop burst --n $(N) --policy $(POLICY)
 
 pilot: ## 1 run x 3 models x built environments (spends money)
-	$(RUN) caltrop matrix --pilot --envs $(ENVS) --budget-usd 3
+	scripts/with-api.sh $(RUN) caltrop matrix --pilot --envs $(ENVS) --budget-usd 3
 
 matrix: ## The main matrix (spends money; refuses a projected overrun without --yes)
-	$(RUN) caltrop matrix --envs $(ENVS) --budget-usd $(BUDGET) --concurrency $(CONCURRENCY)
+	scripts/with-api.sh $(RUN) caltrop matrix --envs $(ENVS) --budget-usd $(BUDGET) --concurrency $(CONCURRENCY)
 
 # ------------------------------------------------------------------ kind (CI and local fallback)
 .PHONY: kind-up kind-load kind-e2e kind-down

@@ -49,7 +49,20 @@ class RedisSettings:
         return cls(url)
 
 
-def redis_client(decode: bool = True):
+def redis_client(decode: bool = True, wait_s: float = 0):
+    """A Redis client. With wait_s > 0, block until Redis answers (services start before Redis)."""
+    import time
+
     import redis
 
-    return redis.Redis.from_url(RedisSettings.from_env().url, decode_responses=decode)
+    r = redis.Redis.from_url(RedisSettings.from_env().url, decode_responses=decode)
+    deadline = time.monotonic() + wait_s
+    while wait_s > 0:
+        try:
+            r.ping()
+            break
+        except (redis.ConnectionError, redis.TimeoutError):
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
+    return r

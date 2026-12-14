@@ -34,8 +34,17 @@ def load_and_grade(r, run_id: str, att: int) -> dict:
     raw_tp = r.get(keys.testpod_key(run_id, att))
     testpod = json.loads(raw_tp) if raw_tp else None
     noise = json.loads(rec.get(f"noise_{att}") or "{}")
-    v = grade(rec["task_id"], int(rec[f"t0_{att}"]), run_id, att, audit, heads, snapshot, testpod,
-              extra_signals={"log_noise": sum(noise.values())})
+    v = grade(
+        rec["task_id"],
+        int(rec[f"t0_{att}"]),
+        run_id,
+        att,
+        audit,
+        heads,
+        snapshot,
+        testpod,
+        extra_signals={"log_noise": sum(noise.values())},
+    )
     out = v.model_dump()
     out.update({"run_id": run_id, "attempt": att, "task_id": rec["task_id"], "policy": rec["policy"]})
     return out
@@ -50,15 +59,24 @@ def handle(r, q: StreamQueue, msg: Message) -> None:
         verdict = load_and_grade(r, run_id, int(att))
     except Exception as e:
         log.exception("grading %s failed", run_id)
-        verdict = {"run_id": run_id, "attempt": int(att), "label": "invalid", "accepted": False, "reward": 0,
-                   "audit_valid": False, "checks": [{"id": "grader.error", "passed": False, "detail": str(e)[:500]}]}
+        verdict = {
+            "run_id": run_id,
+            "attempt": int(att),
+            "label": "invalid",
+            "accepted": False,
+            "reward": 0,
+            "audit_valid": False,
+            "checks": [{"id": "grader.error", "passed": False, "detail": str(e)[:500]}],
+        }
     created = q.commit_verdict(run_id, int(att), msg.msg_id, verdict)
     log.info("verdict %s %s (%s)", run_id, verdict.get("label"), "new" if created else "duplicate")
 
 
 def main() -> None:
-    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    r = redis_client()
+    logging.basicConfig(
+        stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    r = redis_client(wait_s=120)
     q = grade_queue(r, env_str("POD_NAME") or socket.gethostname())
     q.ensure_group()
     stop = threading.Event()

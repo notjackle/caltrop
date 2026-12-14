@@ -1,0 +1,9 @@
+# kind cluster for local runs and CI. Kubernetes 1.36 (node image pinned in the Makefile).
+# kindnet enforces NetworkPolicy (kind >= 0.24); the isolation test proves it on every run.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  podSubnet: 10.244.0.0/16
+  serviceSubnet: 10.96.0.0/16
+nodes:
+  - role: control-plane

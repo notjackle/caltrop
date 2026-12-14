@@ -1,0 +1,51 @@
+name: e2e-kind
+
+# The full run path on a real cluster, with the gateway in stub mode (zero Anthropic calls):
+# install the chart, prove network isolation (helm test), run the cheat suite through the queue,
+# then the chaos checks.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - run: uv sync --all-extras --frozen
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.1
+      - uses: helm/kind-action@v1
+        with:
+          version: v0.33.0
+          install_only: true
+      - name: Cluster (Kubernetes 1.36) and KEDA
+        run: make kind-up
+      - name: Build and load images
+        run: make image kind-load
+      - name: Install, isolation test, cheat suite through the queue
+        run: make e2e VALUES=deploy/helm/caltrop/values-kind.yaml ENVS=inbox
+      - name: Chaos (worker killed mid-run, dead-letter after 3 failures, poison message)
+        run: |
+          helm upgrade caltrop deploy/helm/caltrop -f deploy/helm/caltrop/values-kind.yaml \
+            --set image.tag=dev --set worker.chaosEnabled=true --wait --timeout 5m
+          make chaos
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60
+          kubectl -n caltrop-system logs deploy/caltrop-worker --tail=300 || true
+          kubectl -n caltrop-grading logs deploy/grader --tail=200 || true
+          kubectl -n caltrop-system logs deploy/llm-gateway --tail=100 || true

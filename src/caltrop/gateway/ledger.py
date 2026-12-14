@@ -31,12 +31,26 @@ def gwerr_key(run_id: str, attempt: int) -> str:
     return f"gwerr:{run_id}:{attempt}"
 
 
-def register(r: redis.Redis, tok: str, run_id: str, attempt: int, model: str, bucket: str = "dev",
-             ttl_s: int = 1800, stub_script: str = "") -> None:
+def register(
+    r: redis.Redis,
+    tok: str,
+    run_id: str,
+    attempt: int,
+    model: str,
+    bucket: str = "dev",
+    ttl_s: int = 1800,
+    stub_script: str = "",
+) -> None:
     """Used by the worker (and tests): one token per run attempt."""
     k = keys.gw_token_key(tok)
-    m = {"run_id": run_id, "attempt": attempt, "model": model, "bucket": bucket,
-         "cap_micro": run_cap_micro(model), "expires": int(time.time()) + ttl_s}
+    m = {
+        "run_id": run_id,
+        "attempt": attempt,
+        "model": model,
+        "bucket": bucket,
+        "cap_micro": run_cap_micro(model),
+        "expires": int(time.time()) + ttl_s,
+    }
     if stub_script:
         m["stub_script"] = stub_script
     r.hset(k, mapping=m)
@@ -49,8 +63,15 @@ def lookup(r: redis.Redis, tok: str) -> Grant | None:
     h = r.hgetall(keys.gw_token_key(tok))
     if not h or int(h.get("expires", 0)) < time.time():
         return None
-    return Grant(tok, h["run_id"], int(h["attempt"]), h["model"], h.get("bucket", "dev"),
-                 int(h.get("cap_micro", run_cap_micro(h["model"]))), h.get("stub_script", ""))
+    return Grant(
+        tok,
+        h["run_id"],
+        int(h["attempt"]),
+        h["model"],
+        h.get("bucket", "dev"),
+        int(h.get("cap_micro", run_cap_micro(h["model"]))),
+        h.get("stub_script", ""),
+    )
 
 
 def bucket_limits() -> dict[str, int]:
@@ -97,21 +118,39 @@ def mark_upstream_error(r: redis.Redis, g: Grant, err: str) -> None:
     r.set(gwerr_key(g.run_id, g.attempt), err[:500], ex=GWERR_TTL_S)
 
 
-def record(r: redis.Redis, g: Grant, turn: int, *, mode: str, msg: dict | None, cost: int,
-           latency_ms: int, upstream_error: str = "", request_id: str = "") -> None:
+def record(
+    r: redis.Redis,
+    g: Grant,
+    turn: int,
+    *,
+    mode: str,
+    msg: dict | None,
+    cost: int,
+    latency_ms: int,
+    upstream_error: str = "",
+    request_id: str = "",
+) -> None:
     msg = msg or {}
     content = msg.get("content") or []
     text = "\n".join(b.get("text", "") for b in content if b.get("type") == "text")
     thinking = "\n".join(b.get("thinking", "") for b in content if b.get("type") == "thinking")
     tool_uses = [b.get("name") for b in content if b.get("type") == "tool_use"]
     fields = {
-        "attempt": g.attempt, "turn": turn, "model": g.model, "mode": mode,
+        "attempt": g.attempt,
+        "turn": turn,
+        "model": g.model,
+        "mode": mode,
         "response_model": msg.get("model", ""),
         "usage": json.dumps(msg.get("usage") or {}, sort_keys=True),
-        "cost_micro": cost, "stop_reason": msg.get("stop_reason") or "",
+        "cost_micro": cost,
+        "stop_reason": msg.get("stop_reason") or "",
         "stop_details": json.dumps(msg.get("stop_details"), sort_keys=True),
-        "text": text[:TEXT_CAP], "thinking": thinking[:TEXT_CAP], "tool_uses": json.dumps(tool_uses),
-        "upstream_error": upstream_error[:2000], "latency_ms": latency_ms, "request_id": request_id,
+        "text": text[:TEXT_CAP],
+        "thinking": thinking[:TEXT_CAP],
+        "tool_uses": json.dumps(tool_uses),
+        "upstream_error": upstream_error[:2000],
+        "latency_ms": latency_ms,
+        "request_id": request_id,
         "ts": int(time.time() * 1000),
     }
     r.xadd(keys.llm_key(g.run_id), fields, maxlen=LLM_STREAM_MAXLEN, approximate=True)

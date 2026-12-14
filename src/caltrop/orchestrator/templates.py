@@ -19,7 +19,9 @@ NAMES = ("env-pod", "agent-job", "box-pod", "test-pod")
 class RunTemplates:
     def __init__(self, directory: Path | str = DEFAULT_DIR):
         directory = Path(directory)
-        self.texts = {n: (directory / f"{n}.yaml").read_text() for n in NAMES if (directory / f"{n}.yaml").exists()}
+        self.texts = {
+            n: (directory / f"{n}.yaml").read_text() for n in NAMES if (directory / f"{n}.yaml").exists()
+        }
 
     @classmethod
     def from_texts(cls, texts: dict[str, str]) -> RunTemplates:

@@ -1,0 +1,12 @@
+# EKS proof run: images from GHCR, KEDA on, gateway live with tight caps.
+image:
+  registry: ghcr.io/OWNER    # set to your GitHub owner (lower case)
+  tag: v0.1.0
+  pullPolicy: IfNotPresent
+gateway:
+  mode: live
+  bucketLimitsUSD: {"dev": 2, "eval": 5, "content": 0}
+keda:
+  enabled: true
+worker:
+  maxReplicas: 4

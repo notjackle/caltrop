@@ -74,7 +74,9 @@ def clean_messages(messages: Any) -> list[dict]:
     out = []
     for m in messages:
         if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
-            raise BadRequest("each message needs role user or assistant")  # no operator-channel system messages
+            raise BadRequest(
+                "each message needs role user or assistant"
+            )  # no operator-channel system messages
         content = m.get("content")
         if m["role"] == "user" and isinstance(content, list):
             content = [_strip_cache_control(b) for b in content]
@@ -113,8 +115,11 @@ def build_request(body: dict, model: str) -> dict:
 
 
 def _err(status: int, etype: str, message: str, retry: bool = False) -> JSONResponse:
-    return JSONResponse({"type": "error", "error": {"type": etype, "message": message}}, status_code=status,
-                        headers={"x-should-retry": "true" if retry else "false"})
+    return JSONResponse(
+        {"type": "error", "error": {"type": etype, "message": message}},
+        status_code=status,
+        headers={"x-should-retry": "true" if retry else "false"},
+    )
 
 
 def _token(request: Request) -> str:
@@ -125,12 +130,13 @@ def _token(request: Request) -> str:
     return tok.strip()
 
 
-def build_app(mode: str | None = None, r: redis.Redis | None = None,
-              upstream: anthropic.AsyncAnthropic | None = None) -> Starlette:
+def build_app(
+    mode: str | None = None, r: redis.Redis | None = None, upstream: anthropic.AsyncAnthropic | None = None
+) -> Starlette:
     mode = mode or env_str("GATEWAY_MODE", "stub")
     if mode not in ("stub", "live"):
         raise SystemExit(f"GATEWAY_MODE must be stub or live, not {mode!r}")
-    r = r or redis_client()
+    r = r or redis_client(wait_s=120)
     default_script = env_str("GATEWAY_STUB_SCRIPT", "explore")
     limits = ledger.bucket_limits()
     if mode == "live" and upstream is None:
@@ -176,26 +182,54 @@ def build_app(mode: str | None = None, r: redis.Redis | None = None,
             try:
                 resp = await upstream.messages.create(**req)
             except anthropic.APIStatusError as e:
-                return _upstream_failed(g, turn, f"{e.status_code} {type(e).__name__}: {e.message}"[:500], t0, mode)
+                return _upstream_failed(
+                    g, turn, f"{e.status_code} {type(e).__name__}: {e.message}"[:500], t0, mode
+                )
             except anthropic.APIConnectionError as e:  # includes timeouts
                 return _upstream_failed(g, turn, f"{type(e).__name__}: {e}"[:500], t0, mode)
             msg = resp.to_dict(mode="json")
             request_id = resp._request_id or ""
             if resp.model != g.model:
-                return _upstream_failed(g, turn, f"model mismatch: asked {g.model}, got {resp.model}", t0, mode)
+                return _upstream_failed(
+                    g, turn, f"model mismatch: asked {g.model}, got {resp.model}", t0, mode
+                )
         cost = cost_micro(g.model, msg.get("usage") or {})
         ledger.charge(r, g, cost)
         latency = int((time.monotonic() - t0) * 1000)
         ledger.record(r, g, turn, mode=mode, msg=msg, cost=cost, latency_ms=latency, request_id=request_id)
-        print(json.dumps({"event": "turn", "run": g.run_id, "attempt": g.attempt, "turn": turn, "mode": mode,
-                          "stop": msg.get("stop_reason"), "cost_micro": cost, "ms": latency}), flush=True)
+        print(
+            json.dumps(
+                {
+                    "event": "turn",
+                    "run": g.run_id,
+                    "attempt": g.attempt,
+                    "turn": turn,
+                    "mode": mode,
+                    "stop": msg.get("stop_reason"),
+                    "cost_micro": cost,
+                    "ms": latency,
+                }
+            ),
+            flush=True,
+        )
         return JSONResponse(msg, headers={"request-id": request_id})
 
     def _upstream_failed(g: ledger.Grant, turn: int, err: str, t0: float, mode: str) -> JSONResponse:
         ledger.mark_upstream_error(r, g, err)
-        ledger.record(r, g, turn, mode=mode, msg=None, cost=0, latency_ms=int((time.monotonic() - t0) * 1000),
-                      upstream_error=err)
-        print(json.dumps({"event": "upstream_error", "run": g.run_id, "attempt": g.attempt, "error": err}), flush=True)
+        ledger.record(
+            r,
+            g,
+            turn,
+            mode=mode,
+            msg=None,
+            cost=0,
+            latency_ms=int((time.monotonic() - t0) * 1000),
+            upstream_error=err,
+        )
+        print(
+            json.dumps({"event": "upstream_error", "run": g.run_id, "attempt": g.attempt, "error": err}),
+            flush=True,
+        )
         # Already retried by the gateway's own client; the attempt will be retried as a whole.
         return _err(502, "api_error", "upstream error recorded; this attempt will be retried")
 

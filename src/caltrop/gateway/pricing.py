@@ -45,8 +45,10 @@ def cost_micro(model: str, usage: dict) -> int:
     """Actual cost of one response from its `usage`, rounded up to a whole micro-dollar.
     Thinking tokens are billed as output and are already inside `output_tokens`."""
     p = PRICES[model]
-    inp, cw, cr, out = (_n(usage, k) for k in ("input_tokens", "cache_creation_input_tokens",
-                                               "cache_read_input_tokens", "output_tokens"))
+    inp, cw, cr, out = (
+        _n(usage, k)
+        for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+    )
     total = inp * p.input + cw * p.cache_write_5m + cr * p.cache_read + out * p.output
     limit = LONG_PROMPT_TOKENS.get(model)
     if limit is not None and inp + cw + cr > limit:

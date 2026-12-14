@@ -38,6 +38,7 @@ from caltrop.queue.streams import Message, StreamQueue, run_queue
 
 log = logging.getLogger("caltrop.worker")
 
+
 class Fenced(Exception):
     """This worker no longer owns the attempt (its lease was taken over)."""
 
@@ -84,11 +85,25 @@ class RunExecutor:
             from caltrop.orchestrator import shell_steps
 
             data.update(shell_steps.ssh_material())
-        labels = {"app.kubernetes.io/part-of": "caltrop", "caltrop/run": short(run_id), "caltrop/attempt": str(n)}
+        labels = {
+            "app.kubernetes.io/part-of": "caltrop",
+            "caltrop/run": short(run_id),
+            "caltrop/attempt": str(n),
+        }
         owner = self.k8s.create_secret(name, data, labels)
-        common = {"NAME": name, "NAMESPACE": self.k8s.ns, "RUN_ID": run_id, "RUN_SHORT": short(run_id), "ATTEMPT": n,
-                  "TASK_ID": spec.task_id, "T0": t0, "SECRET": name, "POLICY": policy, "BOX_IP": "",
-                  "GATEWAY_URL": self.gateway_url}
+        common = {
+            "NAME": name,
+            "NAMESPACE": self.k8s.ns,
+            "RUN_ID": run_id,
+            "RUN_SHORT": short(run_id),
+            "ATTEMPT": n,
+            "TASK_ID": spec.task_id,
+            "T0": t0,
+            "SECRET": name,
+            "POLICY": policy,
+            "BOX_IP": "",
+            "GATEWAY_URL": self.gateway_url,
+        }
         stop = threading.Event()
         followers: list[threading.Thread] = []
         try:
@@ -98,7 +113,9 @@ class RunExecutor:
 
                 box = self.t.render("box-pod", **common, **shell_steps.box_values(world))
                 self.k8s.create(with_owner(box, owner))
-                followers.append(self.k8s.follow_logs(f"{name}-box", "proxy", self._sink(run_id, n, "net"), stop))
+                followers.append(
+                    self.k8s.follow_logs(f"{name}-box", "proxy", self._sink(run_id, n, "net"), stop)
+                )
                 box_ip = self.k8s.wait_pod_ready(f"{name}-box", timeout=240)
                 common["BOX_IP"] = box_ip
             self._check(act)
@@ -110,8 +127,15 @@ class RunExecutor:
             self._check(act)
 
             if policy.startswith("llm:"):  # scripted policies get a token the gateway will never accept
-                gw_ledger.register(self.r, tokens["gw_token"], run_id, n, policy.split(":", 1)[1],
-                                   bucket=rec.get("bucket", "dev"), stub_script=rec.get("stub_script", ""))
+                gw_ledger.register(
+                    self.r,
+                    tokens["gw_token"],
+                    run_id,
+                    n,
+                    policy.split(":", 1)[1],
+                    bucket=rec.get("bucket", "dev"),
+                    stub_script=rec.get("stub_script", ""),
+                )
 
             job = self.t.render("agent-job", **common, ENV_IP=env_ip)
             self.k8s.create(with_owner(job, owner))
@@ -125,7 +149,9 @@ class RunExecutor:
             self._save_runner_log(name, run_id, n)
 
             final = self._finalize(env_ip, tokens["admin_token"])
-            self.r.hset(rk, mapping={f"job_status_{n}": status, f"tool_calls_{n}": final.get("tool_calls", 0)})
+            self.r.hset(
+                rk, mapping={f"job_status_{n}": status, f"tool_calls_{n}": final.get("tool_calls", 0)}
+            )
             heads = {"env": {"head": final["head"], "count": final["count"]}}
             extra: dict = {}
             if spec.env == "shell":
@@ -186,8 +212,11 @@ class RunExecutor:
 
     def _finalize(self, env_ip: str, admin_token: str) -> dict:
         try:
-            resp = httpx.post(f"http://{env_ip}:9001/admin/finalize", headers={"Authorization": f"Bearer {admin_token}"},
-                              timeout=60)
+            resp = httpx.post(
+                f"http://{env_ip}:9001/admin/finalize",
+                headers={"Authorization": f"Bearer {admin_token}"},
+                timeout=60,
+            )
             resp.raise_for_status()
             return resp.json()
         except httpx.HTTPError as e:
@@ -277,7 +306,11 @@ class Worker:
             acts = list(self.active.values())
             backlog = [m.msg_id for m in self.backlog]
         for a in acts:
-            if a.attempt > 0 and not a.fenced.is_set() and not self.q.heartbeat(a.msg_id, a.run_id, a.attempt):
+            if (
+                a.attempt > 0
+                and not a.fenced.is_set()
+                and not self.q.heartbeat(a.msg_id, a.run_id, a.attempt)
+            ):
                 a.fenced.set()
         if backlog:
             self.r.xclaim(self.q.stream, self.q.group, self.q.consumer, 0, backlog, justid=True)
@@ -332,14 +365,20 @@ class Worker:
 
 
 def main() -> None:
-    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     logging.getLogger("kubernetes").setLevel(logging.WARNING)
     consumer = env_str("POD_NAME") or socket.gethostname()
-    r = redis_client()
+    r = redis_client(wait_s=120)
     q = run_queue(r, consumer)
     k8s = K8s(env_str("SANDBOX_NAMESPACE", "caltrop-sandbox"))
     sys_ns = env_str("SYSTEM_NAMESPACE", "caltrop-system")
-    gw_host = k8s.endpoint_ip("llm-gateway", sys_ns) if env_bool("GATEWAY_USE_POD_IP") else k8s.service_ip("llm-gateway", sys_ns)
+    gw_host = (
+        k8s.endpoint_ip("llm-gateway", sys_ns)
+        if env_bool("GATEWAY_USE_POD_IP")
+        else k8s.service_ip("llm-gateway", sys_ns)
+    )
     gateway_url = f"http://{gw_host}:8080"
     executor = RunExecutor(k8s, r, q, RunTemplates(), gateway_url, consumer)
     w = Worker(r, q, executor, env_int("WORKER_SLOTS", 2))

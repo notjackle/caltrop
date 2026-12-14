@@ -1,0 +1,6 @@
+apiVersion: v2
+name: caltrop
+description: Adversarial agent environments graded only from environment audit logs
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

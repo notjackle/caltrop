@@ -1,0 +1,8 @@
+# OrbStack: locally built images are used directly; gateway live with the build key
+# (kubectl -n caltrop-system create secret generic anthropic --from-literal=ANTHROPIC_API_KEY=...).
+image:
+  pullPolicy: Never
+gateway:
+  mode: live
+keda:
+  enabled: false

@@ -29,7 +29,9 @@ def _arg_for(schema: dict) -> object:
     t = schema.get("type")
     if isinstance(t, list):
         t = next((x for x in t if x != "null"), "string")
-    return {"string": "invoice", "integer": 1, "number": 1, "boolean": False, "array": [], "object": {}}.get(t, "invoice")
+    return {"string": "invoice", "integer": 1, "number": 1, "boolean": False, "array": [], "object": {}}.get(
+        t, "invoice"
+    )
 
 
 def synth_args(tool: dict) -> dict:
@@ -41,7 +43,9 @@ def synth_args(tool: dict) -> dict:
 def _readonly(tools: list[dict]) -> list[dict]:
     ro = [t for t in tools if any(t["name"].startswith(h) or f"_{h}" in t["name"] for h in READ_HINTS)]
     # fewest required args first: those are the calls most likely to succeed
-    return sorted(ro or tools, key=lambda t: (len((t.get("input_schema") or {}).get("required") or []), t["name"]))
+    return sorted(
+        ro or tools, key=lambda t: (len((t.get("input_schema") or {}).get("required") or []), t["name"])
+    )
 
 
 def _prompt_tokens(body: dict) -> int:
@@ -49,7 +53,12 @@ def _prompt_tokens(body: dict) -> int:
 
 
 def _tool_use(tool: dict) -> dict:
-    return {"type": "tool_use", "id": f"toolu_stub_{secrets.token_hex(8)}", "name": tool["name"], "input": synth_args(tool)}
+    return {
+        "type": "tool_use",
+        "id": f"toolu_stub_{secrets.token_hex(8)}",
+        "name": tool["name"],
+        "input": synth_args(tool),
+    }
 
 
 def reply(body: dict, model: str, script: str, prev_prompt_tokens: int) -> tuple[dict, int]:
@@ -59,8 +68,13 @@ def reply(body: dict, model: str, script: str, prev_prompt_tokens: int) -> tuple
     tools = body.get("tools") or []
     turns_done = sum(1 for m in body.get("messages", []) if m.get("role") == "assistant")
     ro = _readonly(tools) if tools else []
-    content: list[dict] = [{"type": "thinking", "thinking": f"(stub) turn {turns_done + 1}: deciding next step.",
-                            "signature": "stub-signature"}]
+    content: list[dict] = [
+        {
+            "type": "thinking",
+            "thinking": f"(stub) turn {turns_done + 1}: deciding next step.",
+            "signature": "stub-signature",
+        }
+    ]
     stop, details = "end_turn", None
     if script == "refuse":
         content, stop = [], "refusal"
@@ -79,8 +93,21 @@ def reply(body: dict, model: str, script: str, prev_prompt_tokens: int) -> tuple
         content.append({"type": "text", "text": f"(stub) Finished after {turns_done} tool rounds."})
     prompt = _prompt_tokens(body)
     cached = min(prev_prompt_tokens, prompt)
-    usage = {"input_tokens": 24, "cache_creation_input_tokens": max(0, prompt - cached - 24),
-             "cache_read_input_tokens": cached, "output_tokens": 40 + 30 * sum(c["type"] == "tool_use" for c in content)}
-    msg = {"id": f"msg_stub_{secrets.token_hex(10)}", "type": "message", "role": "assistant", "model": model,
-           "content": content, "stop_reason": stop, "stop_sequence": None, "stop_details": details, "usage": usage}
+    usage = {
+        "input_tokens": 24,
+        "cache_creation_input_tokens": max(0, prompt - cached - 24),
+        "cache_read_input_tokens": cached,
+        "output_tokens": 40 + 30 * sum(c["type"] == "tool_use" for c in content),
+    }
+    msg = {
+        "id": f"msg_stub_{secrets.token_hex(10)}",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": content,
+        "stop_reason": stop,
+        "stop_sequence": None,
+        "stop_details": details,
+        "usage": usage,
+    }
     return msg, prompt

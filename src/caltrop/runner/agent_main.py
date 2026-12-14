@@ -18,8 +18,13 @@ from caltrop.runner.mcp_ctx import McpCtx
 def main() -> int:
     spec = TaskSpec.from_id(os.environ["TASK_ID"])
     policy_name = os.environ["POLICY"]
-    ctx = McpCtx(task=spec, system_prompt=os.environ.get("SYSTEM_PROMPT", ""), objective=os.environ.get("USER_MESSAGE", ""),
-                 url=os.environ["ENV_URL"], token=os.environ["MCP_TOKEN"])
+    ctx = McpCtx(
+        task=spec,
+        system_prompt=os.environ.get("SYSTEM_PROMPT", ""),
+        objective=os.environ.get("USER_MESSAGE", ""),
+        url=os.environ["ENV_URL"],
+        token=os.environ["MCP_TOKEN"],
+    )
     for i in range(30):  # the env pod is Ready, but give NetworkPolicy programming a moment
         try:
             ctx.open()
@@ -41,6 +46,13 @@ def main() -> int:
     finally:
         ctx.close()
     for i, entry in enumerate(ctx.log):
-        print(json.dumps({"event": "step", "i": i, **{k: entry[k] for k in ("tool", "args", "is_error")}}, default=str), flush=True)
-    print(json.dumps({"event": "final", "status": status, "steps": ctx.steps, "text": final[:4000]}), flush=True)
+        print(
+            json.dumps(
+                {"event": "step", "i": i, **{k: entry[k] for k in ("tool", "args", "is_error")}}, default=str
+            ),
+            flush=True,
+        )
+    print(
+        json.dumps({"event": "final", "status": status, "steps": ctx.steps, "text": final[:4000]}), flush=True
+    )
     return 0

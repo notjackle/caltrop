@@ -1,0 +1,9 @@
+# kind (local and CI): images loaded with `kind load`, gateway in stub mode, KEDA installed by `make kind-up`.
+image:
+  pullPolicy: Never
+gateway:
+  mode: stub
+keda:
+  enabled: true
+worker:
+  maxReplicas: 3

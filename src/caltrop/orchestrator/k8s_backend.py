@@ -19,8 +19,14 @@ from kubernetes.stream import stream
 
 log = logging.getLogger("caltrop.k8s")
 
-FATAL_WAITING = {"ErrImagePull", "ImagePullBackOff", "CreateContainerConfigError", "InvalidImageName",
-                 "CreateContainerError", "RunContainerError"}
+FATAL_WAITING = {
+    "ErrImagePull",
+    "ImagePullBackOff",
+    "CreateContainerConfigError",
+    "InvalidImageName",
+    "CreateContainerError",
+    "RunContainerError",
+}
 
 
 class InfraError(Exception):
@@ -53,8 +59,14 @@ class K8s:
             s = self.core.create_namespaced_secret(self.ns, body)
         except ApiException as e:
             raise InfraError(f"create secret {name}: {e.status} {e.reason}") from e
-        return {"apiVersion": "v1", "kind": "Secret", "name": name, "uid": s.metadata.uid,
-                "blockOwnerDeletion": False, "controller": False}
+        return {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "name": name,
+            "uid": s.metadata.uid,
+            "blockOwnerDeletion": False,
+            "controller": False,
+        }
 
     def delete_secret(self, name: str) -> None:
         try:
@@ -79,7 +91,9 @@ class K8s:
             else:
                 raise ValueError(kind)
         except ApiException as e:
-            raise InfraError(f"create {kind} {manifest['metadata']['name']}: {e.status} {e.reason} {e.body[:300] if e.body else ''}") from e
+            raise InfraError(
+                f"create {kind} {manifest['metadata']['name']}: {e.status} {e.reason} {e.body[:300] if e.body else ''}"
+            ) from e
 
     # ------------------------------------------------------------------ waits
     def wait_pod_ready(self, name: str, timeout: float = 180) -> str:
@@ -154,12 +168,16 @@ class K8s:
     # ------------------------------------------------------------------ logs
     def read_logs(self, pod: str, container: str) -> list[str]:
         try:
-            text = self.core.read_namespaced_pod_log(pod, self.ns, container=container, _preload_content=False).data
+            text = self.core.read_namespaced_pod_log(
+                pod, self.ns, container=container, _preload_content=False
+            ).data
         except ApiException as e:
             raise InfraError(f"logs {pod}/{container}: {e.status}") from e
         return text.decode("utf-8", errors="replace").splitlines()
 
-    def follow_logs(self, pod: str, container: str, on_line: Callable[[str], None], stop: threading.Event) -> threading.Thread:
+    def follow_logs(
+        self, pod: str, container: str, on_line: Callable[[str], None], stop: threading.Event
+    ) -> threading.Thread:
         """Stream a container's stdout live (so lines survive pod deletion and log rotation)."""
 
         def run():
@@ -167,8 +185,14 @@ class K8s:
             while not stop.is_set():
                 try:
                     w = watch.Watch()
-                    for line in w.stream(self.core.read_namespaced_pod_log, name=pod, namespace=self.ns,
-                                         container=container, follow=True, _request_timeout=600):
+                    for line in w.stream(
+                        self.core.read_namespaced_pod_log,
+                        name=pod,
+                        namespace=self.ns,
+                        container=container,
+                        follow=True,
+                        _request_timeout=600,
+                    ):
                         on_line(line)
                         if stop.is_set():
                             w.stop()
@@ -184,11 +208,23 @@ class K8s:
         return t
 
     # ------------------------------------------------------------------ exec
-    def exec(self, pod: str, container: str, argv: list[str], timeout: float = 60, stdin: bytes | None = None) -> tuple[bytes, bytes, int]:
+    def exec(
+        self, pod: str, container: str, argv: list[str], timeout: float = 60, stdin: bytes | None = None
+    ) -> tuple[bytes, bytes, int]:
         try:
-            ws = stream(self.core.connect_get_namespaced_pod_exec, pod, self.ns, container=container, command=argv,
-                        stderr=True, stdin=stdin is not None, stdout=True, tty=False, _preload_content=False,
-                        binary=True)
+            ws = stream(
+                self.core.connect_get_namespaced_pod_exec,
+                pod,
+                self.ns,
+                container=container,
+                command=argv,
+                stderr=True,
+                stdin=stdin is not None,
+                stdout=True,
+                tty=False,
+                _preload_content=False,
+                binary=True,
+            )
         except ApiException as e:
             raise InfraError(f"exec {pod}/{container}: {e.status}") from e
         out, err = io.BytesIO(), io.BytesIO()
@@ -225,7 +261,9 @@ class K8s:
         return self.core.read_namespaced_service(name, namespace).spec.cluster_ip
 
     def endpoint_ip(self, service: str, namespace: str) -> str | None:
-        slices = self.discovery.list_namespaced_endpoint_slice(namespace, label_selector=f"kubernetes.io/service-name={service}")
+        slices = self.discovery.list_namespaced_endpoint_slice(
+            namespace, label_selector=f"kubernetes.io/service-name={service}"
+        )
         for s in slices.items:
             for ep in s.endpoints or []:
                 if ep.conditions and ep.conditions.ready and ep.addresses:

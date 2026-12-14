@@ -31,7 +31,8 @@ def redis_url(tmp_path_factory):
     d = tmp_path_factory.mktemp("redis")
     p = subprocess.Popen(
         [exe, "--port", str(port), "--save", "", "--appendonly", "no", "--dir", str(d)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     import redis
 

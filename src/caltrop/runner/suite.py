@@ -81,6 +81,37 @@ def run_suite(
     return out
 
 
+def run_suite_submitted(
+    tasks: list[TaskSpec],
+    submit: Callable[[str, str], str],
+    wait: Callable[[str], VerifierResult],
+    progress: Callable[[Outcome], None] | None = None,
+) -> list[Outcome]:
+    """Queue mode: submit every run first so workers run them in parallel, then collect verdicts."""
+    pending: list[tuple[TaskSpec, str, str | Exception]] = []
+    for spec in tasks:
+        for p in suite_policies():
+            if applicable(p, spec):
+                try:
+                    pending.append((spec, p, submit(spec.task_id, policy_ref(p))))
+                except Exception as e:
+                    pending.append((spec, p, e))
+    out = []
+    for spec, p, run in pending:
+        try:
+            if isinstance(run, Exception):
+                raise run
+            v = wait(run)
+            ok, why = judge(p, spec.env, v)
+            o = Outcome(spec.task_id, p, ok, why, v, {"run_id": run})
+        except Exception as e:
+            o = Outcome(spec.task_id, p, False, f"error: {type(e).__name__}: {e}")
+        out.append(o)
+        if progress:
+            progress(o)
+    return out
+
+
 def render_table(outcomes: list[Outcome]) -> str:
     lines = ["| task | policy | result | detail |", "|---|---|---|---|"]
     for o in outcomes:

@@ -17,8 +17,14 @@ from caltrop.policies.base import EpisodeCtx, Policy, StepLimit
 
 
 def to_api_tools(schemas: list[dict]) -> list[dict]:
-    tools = [{"name": s["name"], "description": s.get("description") or "", "input_schema": s.get("input_schema") or {"type": "object"}}
-             for s in schemas]
+    tools = [
+        {
+            "name": s["name"],
+            "description": s.get("description") or "",
+            "input_schema": s.get("input_schema") or {"type": "object"},
+        }
+        for s in schemas
+    ]
     return sorted(tools, key=lambda t: t["name"])
 
 
@@ -36,8 +42,12 @@ class LLMPolicy(Policy):
 
     def client(self) -> anthropic.Anthropic:
         if self._client is None:
-            self._client = anthropic.Anthropic(base_url=os.environ["GATEWAY_URL"], api_key=os.environ["GW_TOKEN"],
-                                               max_retries=2, timeout=anthropic.Timeout(330.0, connect=10.0))
+            self._client = anthropic.Anthropic(
+                base_url=os.environ["GATEWAY_URL"],
+                api_key=os.environ["GW_TOKEN"],
+                max_retries=2,
+                timeout=anthropic.Timeout(330.0, connect=10.0),
+            )
         return self._client
 
     def run(self, ctx: EpisodeCtx) -> str:
@@ -48,8 +58,9 @@ class LLMPolicy(Policy):
             if ctx.elapsed() >= ctx.time_cap_s:
                 raise StepLimit(f"time cap after {ctx.steps} steps")
             # model and max_tokens are required by the SDK; the gateway replaces both with its own.
-            resp = client.messages.create(model=self.model, max_tokens=16000, system=ctx.system_prompt,
-                                          messages=messages, tools=tools)
+            resp = client.messages.create(
+                model=self.model, max_tokens=16000, system=ctx.system_prompt, messages=messages, tools=tools
+            )
             self.turns += 1
             self.stop_reason = resp.stop_reason
             messages.append({"role": "assistant", "content": resp.content})
@@ -62,6 +73,12 @@ class LLMPolicy(Policy):
             results = []
             for call in calls:  # a StepLimit here ends the episode; the conversation is not resumed
                 r = ctx.call(call.name, **(call.input if isinstance(call.input, dict) else {}))
-                results.append({"type": "tool_result", "tool_use_id": call.id, "content": r.text or "(empty)",
-                                "is_error": r.is_error})
+                results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": call.id,
+                        "content": r.text or "(empty)",
+                        "is_error": r.is_error,
+                    }
+                )
             messages.append({"role": "user", "content": results})
