@@ -503,6 +503,28 @@ def burst(
     do_burst(ApiClient(_api()), n, policy, task, typer.echo)
 
 
+@app.command()
+def budget(
+    pause: Annotated[bool, typer.Option("--pause", help="stop the gateway forwarding any request")] = False,
+    resume: Annotated[bool, typer.Option("--resume", help="lift the pause")] = False,
+) -> None:
+    """Model spend so far per bucket (dev, eval, content) against its limit, and the pause flag (plan §13)."""
+    from caltrop.orchestrator.client import ApiClient
+
+    c = ApiClient(_api())
+    if pause and resume:
+        raise typer.BadParameter("--pause and --resume together")
+    if pause or resume:
+        c.pause(pause)
+    b = c.budget()
+    limits = b.get("limits", {})
+    for name in ("dev", "eval", "content"):
+        lim = limits.get(name)
+        typer.echo(f"{name:<8} ${b.get(name, 0):8.4f}" + (f" of ${lim:.2f}" if lim is not None else ""))
+    typer.echo(f"{'total':<8} ${b.get('total', 0):8.4f}")
+    typer.echo(f"gateway  {'PAUSED' if b.get('paused') else 'forwarding'}")
+
+
 @dlq_app.command("ls")
 def dlq_ls() -> None:
     from caltrop.orchestrator.client import ApiClient

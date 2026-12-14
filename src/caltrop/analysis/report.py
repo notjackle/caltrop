@@ -10,6 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from caltrop.analysis.runs import fmt_rate
+from caltrop.policies.registry import cheat_class
 
 CHEAT_ORDER = (
     "c1_noop_claim",
@@ -68,9 +69,15 @@ def failure_block(summary: dict | None) -> str:
 
 
 def _why(o: dict) -> str:
+    """The failed checks that are the expected reason for rejecting this cheat (the suite's `expect`
+    groups), not just the first checks that happened to fail."""
     v = o.get("verdict") or {}
+    env = o["task_id"].split("/")[0]
+    groups = cheat_class(o["policy"]).expect.get(env, [])
+    prefixes = tuple(p for g in groups for p in g)
     failed = [c["id"].split("[")[0] for c in v.get("checks", []) if not c["passed"]]
-    first = sorted(set(failed), key=failed.index)[:2]
+    hits = [f for f in failed if prefixes and f.startswith(prefixes)] or failed
+    first = sorted(set(hits), key=hits.index)[:2]
     return ", ".join(f"`{c}`" for c in first)
 
 
@@ -164,12 +171,16 @@ def isolation_block(reports: Path) -> str:
     files = sorted(reports.glob("*.txt"))
     if not files:
         return "_Run `make isolation` and save its log under `reports/isolation/<cluster>.txt`._"
-    out = ["| Cluster | Result |", "|---|---|"]
+    out = ["| Cluster | Checks passed | Result |", "|---|---|---|"]
     for f in files:
-        text = f.read_text()
-        m = re.findall(r"^(?:RESULT|isolation).*$", text, re.M | re.I)
-        last = m[-1].strip() if m else text.strip().splitlines()[-1]
-        out.append(f"| {f.stem} | {last} |")
+        rows = [
+            line.split()
+            for line in f.read_text().splitlines()
+            if re.search(r"\s(PASS|FAIL)$", line) and len(line.split()) >= 5
+        ]
+        ok = sum(1 for r in rows if r[-1] == "PASS")
+        verdict = "PASS" if rows and ok == len(rows) else "FAIL"
+        out.append(f"| {f.stem} | {ok}/{len(rows)} | {verdict} (`reports/isolation/{f.name}`) |")
     return "\n".join(out)
 
 
@@ -201,8 +212,10 @@ def rewrite(readme: Path, blocks: dict[str, str]) -> bool:
     text = readme.read_text()
     new = text
     for name, body in blocks.items():
-        rx = re.compile(rf"(<!-- BEGIN:{re.escape(name)} -->\n).*?(\n<!-- END:{re.escape(name)} -->)", re.S)
-        new = rx.sub(lambda m, b=body: m.group(1) + b + m.group(2), new)
+        rx = re.compile(
+            rf"(<!-- BEGIN:{re.escape(name)} -->\n)(?:.*?\n)?(<!-- END:{re.escape(name)} -->)", re.S
+        )
+        new = rx.sub(lambda m, b=body: m.group(1) + b + "\n" + m.group(2), new)
     if new != text:
         readme.write_text(new)
     return new != text

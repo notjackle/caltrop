@@ -73,3 +73,6 @@ class ApiClient:
 
     def budget(self) -> dict:
         return self.http.get("/budget").json()
+
+    def pause(self, on: bool) -> dict:
+        return self.http.post("/budget/pause", params={"on": str(on).lower()}).json()

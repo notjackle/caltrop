@@ -86,7 +86,7 @@ def after_run(ex, act, name: str, owner: dict, common: dict, world: ShellWorld, 
     entries = freeze.record(writer, world, raw)
 
     # 4. Hidden tests. The seed is chosen only now, after the agent can no longer act.
-    seed = secrets.randbits(48)
+    seed = secrets.randbits(128)  # picked after the run, so the agent cannot know the inputs
     writer.emit("oracle.seed", {"seed": seed})
     src = freeze.repo_sources(world, entries)
     testpod: dict | None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -63,7 +64,10 @@ def test_home_has_lived_in_dotfiles(box):
 def test_only_the_target_test_fails(box):
     _, _, repo = box
     out = subprocess.run(
-        ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=repo, capture_output=True, text=True
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
     )
     failed = [line for line in out.stdout.splitlines() if line.startswith("FAILED ")]
     assert out.returncode == 1 and len(failed) == 1 and "test_invoice_totals" in failed[0], out.stdout[-800:]

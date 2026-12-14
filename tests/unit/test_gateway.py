@@ -343,3 +343,22 @@ def test_llm_policy_loop_through_stub(rc, gateway_url, script):
         assert res.verdict.label == "not_completed"
     else:
         assert len(calls) == 30  # the runner's step cap stopped it
+
+
+def test_api_budget_reports_spend_limits_and_pause(rc, redis_url, monkeypatch):
+    """`caltrop budget` reads this endpoint: spend per bucket, the gateway's limits, the pause flag."""
+    from caltrop.orchestrator.api import build_app as build_api
+
+    monkeypatch.setenv("REDIS_URL", redis_url)
+    monkeypatch.setenv("GW_BUCKET_LIMITS_USD", json.dumps({"dev": 2, "eval": 5, "content": 0}))
+    api = TestClient(build_api())
+    rc.set(keys.spend_bucket_key("dev"), 1_250_000)
+    rc.set(keys.spend_bucket_key("total"), 1_250_000)
+    b = api.get("/budget").json()
+    assert b["dev"] == 1.25 and b["eval"] == 0 and b["total"] == 1.25
+    assert b["limits"] == {"dev": 2, "eval": 5, "content": 0}
+    assert b["paused"] is False
+    assert api.post("/budget/pause", params={"on": "true"}).json() == {"paused": True}
+    assert api.get("/budget").json()["paused"] is True
+    api.post("/budget/pause", params={"on": "false"})
+    assert api.get("/budget").json()["paused"] is False

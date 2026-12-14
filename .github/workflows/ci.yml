@@ -19,6 +19,8 @@ jobs:
       - run: uv run ruff check src tests scripts
       - run: uv run ruff format --check src tests scripts
       - run: uv run lint-imports
+      - name: README tables match the committed results
+        run: uv run caltrop report && git diff --exit-code README.md
 
   unit:
     runs-on: ubuntu-24.04-arm
@@ -36,7 +38,7 @@ jobs:
         with:
           python-version: "3.14"
       - run: uv sync --all-extras --frozen
-      - run: uv run pytest -q tests/unit
+      - run: uv run pytest -q tests/unit tests/conformance tests/cheats
 
   cheats-inproc:
     # The fast cheat suite: every cheat rejected for the expected reason, every control correct.

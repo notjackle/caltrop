@@ -99,9 +99,14 @@ def build_app() -> FastAPI:
 
     @app.get("/budget")
     def budget():
-        out = {}
+        from caltrop.gateway.ledger import bucket_limits
+
+        limits = bucket_limits()
+        out: dict = {}
         for b in ("dev", "eval", "content"):
             out[b] = int(r.get(keys.spend_bucket_key(b)) or 0) / 1_000_000
+        out["total"] = int(r.get(keys.spend_bucket_key("total")) or 0) / 1_000_000
+        out["limits"] = {b: v / 1_000_000 for b, v in limits.items()}
         out["paused"] = bool(r.get(keys.GATEWAY_PAUSED))
         return out
 

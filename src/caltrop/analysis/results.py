@@ -36,7 +36,14 @@ def model_of(raw: dict) -> str:
 
 
 def is_llm(raw: dict) -> bool:
-    return raw["run"].get("policy", "").startswith("llm:")
+    """A real model run: an `llm:` policy whose every model call went to the live API. Runs through
+    the stub gateway (used to test the plumbing) are not model results."""
+    calls = raw.get("llm") or []
+    return (
+        raw["run"].get("policy", "").startswith("llm:")
+        and bool(calls)
+        and all(c.get("mode") == "live" for c in calls)
+    )
 
 
 # ---------------------------------------------------------------------------- regrade
@@ -178,13 +185,18 @@ def summarize(raws: list[dict]) -> dict:
 
 
 def failure_modes(raws: list[dict]) -> list[dict]:
-    """Which checks model runs failed, most common first."""
+    """Which checks model runs failed, most common first. Counts runs, not check instances: a run
+    that fails reply_sent[0] and reply_sent[1] counts once for reply_sent."""
     c: Counter[tuple[str, str]] = Counter()
     for raw in raws:
         if not is_llm(raw):
             continue
         env = raw["run"]["task_id"].split("/")[0]
-        for chk in (raw.get("verdict") or {}).get("checks", []):
-            if not chk["passed"]:
-                c[(env, chk["id"].split("[")[0])] += 1
+        bases = {
+            chk["id"].split("[")[0]
+            for chk in (raw.get("verdict") or {}).get("checks", [])
+            if not chk["passed"]
+        }
+        for b in bases:
+            c[(env, b)] += 1
     return [{"env": e, "check": k, "runs": n} for (e, k), n in c.most_common(12)]
