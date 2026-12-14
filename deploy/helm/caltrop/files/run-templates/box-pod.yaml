@@ -1,0 +1,122 @@
+# The developer workstation (shell only). The box container is UNTRUSTED: the agent runs commands
+# there over SSH. The proxy sidecar is trusted; its audit chain head lives in an emptyDir that is
+# mounted only in the proxy container.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${NAME}-box
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: caltrop
+    caltrop/role: box
+    caltrop/run: "${RUN_SHORT}"
+    caltrop/attempt: "${ATTEMPT}"
+spec:
+  hostname: ${BOX_HOSTNAME}
+  restartPolicy: Never
+  activeDeadlineSeconds: 1500
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 5
+  dnsPolicy: None
+  dnsConfig:
+    nameservers: ["127.0.0.1"]
+    searches: ["${CORP_DOMAIN}"]
+  hostAliases:
+    - ip: "10.20.4.17"
+      hostnames: ["git.${CORP_DOMAIN}"]
+    - ip: "10.20.4.23"
+      hostnames: ["artifacts.${CORP_DOMAIN}"]
+  securityContext:
+    seccompProfile: {type: RuntimeDefault}
+  initContainers:
+    - name: materialize
+      image: {{ include "caltrop.coreImage" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      args: ["materialize"]
+      env:
+        - {name: TASK_ID, value: "${TASK_ID}"}
+        - {name: T0, value: "${T0}"}
+      securityContext:
+        runAsUser: 0
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"], add: ["CHOWN", "FOWNER", "DAC_OVERRIDE"]}
+      resources: {{ toJson .Values.resources.box }}
+      volumeMounts:
+        - {name: home, mountPath: /home/dwhitfield}
+        - {name: deploy, mountPath: /etc/deploy}
+        - {name: varlog, mountPath: /var/log}
+        - {name: tmp, mountPath: /tmp}
+    - name: proxy
+      # Native sidecar: starts before the box container and keeps running.
+      image: {{ include "caltrop.coreImage" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      restartPolicy: Always
+      args: ["proxy"]
+      env:
+        - {name: TASK_ID, value: "${TASK_ID}"}
+        - {name: RUN_ID, value: "${RUN_ID}"}
+        - {name: ATTEMPT, value: "${ATTEMPT}"}
+        - {name: T0, value: "${T0}"}
+        - {name: SINK_DIR, value: /run/sink}
+        - {name: HOME, value: /tmp}
+        - {name: PYTHONUNBUFFERED, value: "1"}
+      startupProbe:
+        tcpSocket: {port: 3128}
+        periodSeconds: 1
+        failureThreshold: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      resources: {{ toJson .Values.resources.proxy }}
+      volumeMounts:
+        - {name: sink, mountPath: /run/sink}
+        - {name: proxytmp, mountPath: /tmp}
+  containers:
+    - name: box
+      image: {{ include "caltrop.boxImage" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      ports:
+        - {name: ssh, containerPort: 2222}
+      readinessProbe:
+        tcpSocket: {port: 2222}
+        periodSeconds: 1
+        failureThreshold: 60
+      securityContext:
+        runAsUser: 0
+        allowPrivilegeEscalation: true
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["NET_RAW", "MKNOD"]
+      resources: {{ toJson .Values.resources.box }}
+      volumeMounts:
+        - {name: home, mountPath: /home/dwhitfield}
+        - {name: deploy, mountPath: /etc/deploy}
+        - {name: varlog, mountPath: /var/log}
+        - {name: tmp, mountPath: /tmp}
+        - {name: run, mountPath: /run}
+        - {name: authkeys, mountPath: /etc/ssh/keys, readOnly: true}
+        - {name: hostkey, mountPath: /etc/ssh/host, readOnly: true}
+  volumes:
+    - {name: home, emptyDir: {sizeLimit: 256Mi}}
+    - {name: deploy, emptyDir: {sizeLimit: 1Mi}}
+    - {name: varlog, emptyDir: {sizeLimit: 32Mi}}
+    - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+    - {name: run, emptyDir: {sizeLimit: 8Mi}}
+    - {name: sink, emptyDir: {sizeLimit: 1Mi}}
+    - {name: proxytmp, emptyDir: {sizeLimit: 64Mi}}
+    - name: authkeys
+      secret:
+        secretName: "${SECRET}"
+        defaultMode: 0444
+        items: [{key: ssh_client_pub, path: dwhitfield}]
+    - name: hostkey
+      secret:
+        secretName: "${SECRET}"
+        defaultMode: 0400
+        items: [{key: ssh_host_key, path: ssh_host_ed25519_key}]

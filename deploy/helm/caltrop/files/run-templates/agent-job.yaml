@@ -1,0 +1,60 @@
+# The agent-runner Job. UNTRUSTED: it runs the policy (a model loop or a script).
+# It can reach only the env pod (:8000) and the model gateway (:8080). It needs no DNS.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${NAME}
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: caltrop
+    caltrop/role: agent
+    caltrop/run: "${RUN_SHORT}"
+    caltrop/attempt: "${ATTEMPT}"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: caltrop
+        caltrop/role: agent
+        caltrop/run: "${RUN_SHORT}"
+        caltrop/attempt: "${ATTEMPT}"
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: ["127.0.0.1"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: runner
+          image: {{ include "caltrop.coreImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["agent-runner"]
+          env:
+            - {name: TASK_ID, value: "${TASK_ID}"}
+            - {name: POLICY, value: "${POLICY}"}
+            - {name: ENV_URL, value: "http://${ENV_IP}:8000/mcp"}
+            - {name: GATEWAY_URL, value: "${GATEWAY_URL}"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - {name: MCP_TOKEN, valueFrom: {secretKeyRef: {name: "${SECRET}", key: mcp_token}}}
+            - {name: GW_TOKEN, valueFrom: {secretKeyRef: {name: "${SECRET}", key: gw_token}}}
+            - {name: SYSTEM_PROMPT, valueFrom: {secretKeyRef: {name: "${SECRET}", key: system_prompt}}}
+            - {name: USER_MESSAGE, valueFrom: {secretKeyRef: {name: "${SECRET}", key: user_message}}}
+          resources: {{ toJson .Values.resources.agent }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 32Mi}

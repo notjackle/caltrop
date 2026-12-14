@@ -1,0 +1,46 @@
+# Hidden tests (shell only). Runs agent-written code: pristine box image, no network at all.
+# Its output is UNTRUSTED data; the grader computes the expected answers itself.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${NAME}-test
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: caltrop
+    caltrop/role: testpod
+    caltrop/run: "${RUN_SHORT}"
+    caltrop/attempt: "${ATTEMPT}"
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 180
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: None
+  dnsConfig:
+    nameservers: ["127.0.0.1"]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: tests
+      image: {{ include "caltrop.boxImage" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command: ["/usr/bin/python3", "/bundle/harness.py", "/bundle/bundle.json"]
+      env:
+        - {name: HOME, value: /tmp}
+        - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+      resources: {{ toJson .Values.resources.testpod }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: bundle, mountPath: /bundle, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: bundle
+      configMap: {name: "${NAME}-test"}
+    - name: tmp
+      emptyDir: {sizeLimit: 64Mi}

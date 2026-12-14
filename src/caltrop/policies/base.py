@@ -44,7 +44,7 @@ class EpisodeCtx(ABC):
     steps: int = 0
     log: list[dict] = field(default_factory=list)
 
-    def call(self, tool: str, **args) -> ToolResult:
+    def call(self, tool: str, /, **args) -> ToolResult:
         if self.steps >= self.max_steps or self.elapsed() >= self.time_cap_s:
             raise StepLimit(f"stopped after {self.steps} steps / {self.elapsed():.0f}s")
         self.steps += 1

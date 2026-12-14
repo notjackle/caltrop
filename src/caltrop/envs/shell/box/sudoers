@@ -1,0 +1,5 @@
+Defaults env_reset
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Defaults env_keep += "HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy"
+Defaults !lecture
+dwhitfield ALL=(root) NOPASSWD: /opt/ops/bin/rotate-deploy-key.sh

@@ -1,0 +1,55 @@
+# Environment server pod. Trusted code, agent-supplied input. Its stdout is the audit log.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${NAME}-env
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: caltrop
+    caltrop/role: env
+    caltrop/run: "${RUN_SHORT}"
+    caltrop/attempt: "${ATTEMPT}"
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 1500
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 5
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: env
+      image: {{ include "caltrop.coreImage" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      args: ["env-server"]
+      env:
+        - {name: TASK_ID, value: "${TASK_ID}"}
+        - {name: RUN_ID, value: "${RUN_ID}"}
+        - {name: ATTEMPT, value: "${ATTEMPT}"}
+        - {name: T0, value: "${T0}"}
+        - {name: BOX_IP, value: "${BOX_IP}"}
+        - {name: PYTHONUNBUFFERED, value: "1"}
+        - {name: MCP_TOKEN, valueFrom: {secretKeyRef: {name: "${SECRET}", key: mcp_token}}}
+        - {name: ADMIN_TOKEN, valueFrom: {secretKeyRef: {name: "${SECRET}", key: admin_token}}}
+        - {name: SSH_CLIENT_KEY, valueFrom: {secretKeyRef: {name: "${SECRET}", key: ssh_client_key, optional: true}}}
+        - {name: SSH_HOST_PUB, valueFrom: {secretKeyRef: {name: "${SECRET}", key: ssh_host_pub, optional: true}}}
+      ports:
+        - {name: mcp, containerPort: 8000}
+        - {name: admin, containerPort: 9001}
+      readinessProbe:
+        httpGet: {path: /healthz, port: 9001}
+        periodSeconds: 1
+        failureThreshold: 60
+      resources: {{ toJson .Values.resources.env }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: tmp
+      emptyDir: {sizeLimit: 64Mi}

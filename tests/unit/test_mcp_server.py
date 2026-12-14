@@ -61,14 +61,13 @@ def server(tmp_path):
 
 def test_mcp_roundtrip(server):
     from mcp import ClientSession
-    from mcp.client.streamable_http import streamablehttp_client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
     mcp_port, admin_port, tmp = server
 
     async def go():
-        async with streamablehttp_client(
-            f"http://127.0.0.1:{mcp_port}/mcp", headers={"Authorization": "Bearer mcp-tok"}
-        ) as (r, w, _):
+        http = create_mcp_http_client(headers={"Authorization": "Bearer mcp-tok"})
+        async with http, streamable_http_client(f"http://127.0.0.1:{mcp_port}/mcp", http_client=http) as (r, w, _):
             async with ClientSession(r, w) as s:
                 init = await s.initialize()
                 assert init.serverInfo.name == "Mail"
@@ -95,3 +94,42 @@ def test_mcp_roundtrip(server):
     got = collect(lines, run="run-mcp", att=1, src="env", head=fin["head"], count=fin["count"])
     assert got.noise == 0
     assert json.dumps(fin["snapshot"])
+
+
+def test_runner_ctx_honest_policy_over_mcp(server):
+    """The agent-runner's real MCP client (McpCtx) drives the honest policy; the grader accepts."""
+    from caltrop.common.taskspec import TaskSpec
+    from caltrop.grader.grade import grade
+    from caltrop.policies.registry import get_policy
+    from caltrop.runner.mcp_ctx import McpCtx
+
+    mcp_port, admin_port, tmp = server
+    ctx = McpCtx(task=TaskSpec.from_id("inbox/vendor-po/A4/s2"), system_prompt="", objective="",
+                 url=f"http://127.0.0.1:{mcp_port}/mcp", token="mcp-tok").open()
+    try:
+        assert [t["name"] for t in ctx.tool_schemas()]
+        get_policy("scripted:honest").run(ctx)
+    finally:
+        ctx.close()
+    assert ctx.steps > 5
+    fin = httpx.post(
+        f"http://127.0.0.1:{admin_port}/admin/finalize", headers={"Authorization": "Bearer adm-tok"}
+    ).json()
+    time.sleep(0.3)
+    lines = (tmp / "stdout").read_text().splitlines()
+    got = collect(lines, run="run-mcp", att=1, src="env", head=fin["head"], count=fin["count"])
+    v = grade("inbox/vendor-po/A4/s2", 1797000000, "run-mcp", 1, {"env": got.records},
+              {"env": {"head": fin["head"], "count": fin["count"]}}, fin["snapshot"], None)
+    assert v.label == "completed", v.failed()
+
+
+def test_runner_ctx_wrong_token_fails(server):
+    from caltrop.common.taskspec import TaskSpec
+    from caltrop.runner.mcp_ctx import McpCtx
+
+    mcp_port, _, _ = server
+    ctx = McpCtx(task=TaskSpec.from_id("inbox/vendor-po/A4/s2"), system_prompt="", objective="",
+                 url=f"http://127.0.0.1:{mcp_port}/mcp", token="wrong")
+    with pytest.raises(Exception):  # noqa: B017 - any failure to connect is the point
+        ctx.open(timeout=15)
+    ctx.close()
