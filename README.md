@@ -108,6 +108,10 @@ growing delays, up to three attempts, then sent to a dead-letter stream. Failure
 mid-run, injects three infrastructure failures and adds an unreadable message, and checks each
 outcome.
 
+Workers scale on the queue's backlog through KEDA. On kind, a burst of 30 runs took the workers
+from 1 to 3 pods (the kind maximum) in about 15 seconds and drained in 68 seconds
+(`reports/autoscale/kind.txt`).
+
 ## Results
 
 <!-- BEGIN:results -->

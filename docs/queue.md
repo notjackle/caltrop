@@ -96,6 +96,10 @@ namespace for this.
 Watch it: `make burst N=30 POLICY=cheat:1`, and in a second terminal
 `kubectl -n caltrop-system get hpa,deploy -w`.
 
+Measured on kind: a burst of 30 runs took the workers from 1 to 3 pods (the kind maximum) within
+about 15 seconds, and the queue drained in 68 seconds. The samples are in
+`reports/autoscale/kind.txt`.
+
 ## How it is tested
 
 Against a real Redis (a throwaway `redis-server`, or the `redis:8` service in CI),
