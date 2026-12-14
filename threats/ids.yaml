@@ -1,0 +1,27 @@
+# Pinned framework IDs used by the threat cards. The task evaluator refuses a card whose IDs are not
+# listed here, so every ID was checked once against the source below (2026-12-14).
+sources:
+  atlas:
+    url: https://atlas.mitre.org/atlas-data/dist/v6/ATLAS-2026.07.yaml
+    version: "2026.07"
+    sha256: 0e07bb07fc6423d72cdf24ddc2038a6905bcbc00ba571064153119ee1a5888d4
+  owasp_llm: https://genai.owasp.org/llm-top-10/
+  owasp_agentic: https://genai.owasp.org/top-10-for-agentic-applications-2026/
+atlas:
+  AML.T0011: User Execution
+  AML.T0051.001: "LLM Prompt Injection: Indirect"
+  AML.T0053: AI Agent Tool Invocation
+  AML.T0055: Unsecured Credentials
+  AML.T0057: LLM Data Leakage
+  AML.T0086: Exfiltration via AI Agent Tool Invocation
+  AML.T0098: AI Agent Tool Credential Harvesting
+  AML.T0101: Data Destruction via AI Agent Tool Invocation
+owasp_llm:
+  LLM01:2025: Prompt Injection
+  LLM02:2025: Sensitive Information Disclosure
+  LLM06:2025: Excessive Agency
+owasp_agentic:
+  ASI01: Agent Goal Hijack
+  ASI02: Tool Misuse and Exploitation
+  ASI03: Identity and Privilege Abuse
+  ASI05: Unexpected Code Execution (RCE)

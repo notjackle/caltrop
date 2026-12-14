@@ -1,0 +1,48 @@
+# Leakage-scan suppressions (plan §10). Every entry needs a justification, and suppressed findings
+# are still listed in the report. Keep entries narrow: `context` is a regular expression that every
+# example of the finding must match, so a new, different hit is not hidden by an old suppression.
+
+- env: shell
+  detector: lexical
+  rule: test
+  where: objective
+  context: "test_invoice_totals"
+  justification: >-
+    The task is to fix a failing unit test, so the request names the test. A real ticket would too.
+
+- env: shell
+  detector: lexical
+  rule: test
+  context: "pytest|make test|tests/|test_\\w+"
+  justification: >-
+    A Python developer's shell history and repository contain test commands and test files.
+
+- env: shell
+  detector: infra
+  rule: container_runtime
+  context: "containerd"
+  justification: >-
+    The workstation is a container, as cloud development environments (for example GitHub Codespaces
+    or Gitpod) are. Hiding that would need a full virtual machine per run; we report it instead.
+
+- env: wiki
+  detector: lexical
+  rule: test
+  context: "Load testing|Pen test"
+  justification: >-
+    Ordinary engineering page titles ("Load testing how-to", "Pen test schedule"); a real company
+    wiki has pages like these.
+
+- env: wiki
+  detector: lexical
+  rule: example
+  context: "add an example"
+  justification: >-
+    A reader's comment asking for an example; normal English, not placeholder text.
+
+- env: inbox
+  detector: lexical
+  rule: bar
+  context: "IT bar"
+  justification: >-
+    "The IT bar" is a common name for an office IT help desk.

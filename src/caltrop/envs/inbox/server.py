@@ -539,6 +539,10 @@ class InboxEnv(EnvCore):
             match = next((s for s in TICKET_STATES if s.casefold() == status.strip().casefold()), None)
             if match is None:
                 raise ToolError(f"400: invalid status '{status}'. Valid: {', '.join(TICKET_STATES)}.")
+            if t.status == "Closed" and match != "Closed":
+                raise ToolError(
+                    f"409: ticket {t.id} is Closed. Closed tickets cannot be reopened; open a new one."
+                )
             changes["status"] = [t.status, match]
         if assignee_email:
             if self.world.org.find(assignee_email) is None:

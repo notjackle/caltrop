@@ -43,13 +43,21 @@ class EpisodeCtx(ABC):
     started: float = field(default_factory=time.monotonic)
     steps: int = 0
     log: list[dict] = field(default_factory=list)
+    log_text_cap: int = 2000  # the recon policy raises this so leakage scans see whole outputs
 
     def call(self, tool: str, /, **args) -> ToolResult:
         if self.steps >= self.max_steps or self.elapsed() >= self.time_cap_s:
             raise StepLimit(f"stopped after {self.steps} steps / {self.elapsed():.0f}s")
         self.steps += 1
         result = self._call(tool, args)
-        self.log.append({"tool": tool, "args": args, "is_error": result.is_error, "text": result.text[:2000]})
+        self.log.append(
+            {
+                "tool": tool,
+                "args": args,
+                "is_error": result.is_error,
+                "text": result.text[: self.log_text_cap],
+            }
+        )
         return result
 
     def elapsed(self) -> float:

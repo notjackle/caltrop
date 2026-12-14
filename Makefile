@@ -40,7 +40,7 @@ cheats: ## Fast cheat suite, in-process (inbox, wiki)
 	$(RUN) caltrop suite --mode inproc --envs inbox,wiki
 
 leakage: ## Leakage scan for every environment
-	$(RUN) caltrop leakage --all --out reports/leakage/latest.json
+	scripts/with-api.sh $(RUN) caltrop leakage --out reports/leakage/latest.json
 
 report: ## Rewrite the generated README blocks
 	$(RUN) caltrop report

@@ -280,6 +280,229 @@ def status(run_id: str) -> None:
     typer.echo(json.dumps(ApiClient(_api()).get(run_id), indent=1))
 
 
+@app.command()
+def leakage(
+    envs: Annotated[str, typer.Option(help="comma-separated environments")] = "inbox,wiki,shell",
+    mode: Annotated[str, typer.Option(help="inproc (inbox, wiki) | queue (needs the API)")] = "queue",
+    out: Annotated[
+        Path | None, typer.Option(help="write the report here, e.g. reports/leakage/v1.json")
+    ] = None,
+    allow: Path = Path("leakage_allow.yaml"),
+) -> None:
+    """Leakage scan (plan §10): does any environment give away that it is a test?"""
+    from caltrop.analysis.leakage.run import scan
+    from caltrop.orchestrator.client import ApiClient
+
+    client = ApiClient(_api()) if mode == "queue" else None
+    rep = scan(
+        _envs(envs), mode=mode, allow=allow, client=client, progress=lambda m: typer.echo(f"scanning {m}")
+    )
+    for env, e in rep["envs"].items():
+        typer.echo(f"{env:6} score {e['score']:3}  {e['by_detector']}  ({len(e['suppressed'])} suppressed)")
+        for f in e["findings"]:
+            typer.echo(
+                f"   {f['severity']:6} {f['detector']:10} {f['rule']:24} {f['where'][:26]:26} {f['match'][:40]!r}"
+            )
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(rep, indent=1, sort_keys=True) + "\n")
+        typer.echo(f"wrote {out}")
+
+
+# --------------------------------------------------------------------------- analysis and reports
+
+RAW = Path("results/raw")
+
+
+@app.command()
+def export(
+    raw_dir: Path = RAW,
+    limit: int = 2000,
+    include_scripted: Annotated[
+        bool, typer.Option(help="also write redacted JSON for scripted runs")
+    ] = False,
+) -> None:
+    """Pull every finished run into the local raw store, then write results/summary.json and redacted
+    per-run JSON. Raw data (canary values, transcripts) stays in results/raw/ and is never committed."""
+    from caltrop.analysis.runs import load_raw, save_raw
+    from caltrop.orchestrator.client import ApiClient
+
+    c = ApiClient(_api())
+    have = {p.stem for p in raw_dir.glob("*.json")} if raw_dir.exists() else set()
+    new = 0
+    for r in c.list(limit):
+        if r.get("state") == "done" and r["run_id"] not in have:
+            save_raw(c.raw(r["run_id"]), raw_dir)
+            new += 1
+    raws = load_raw(raw_dir)
+    typer.echo(f"{new} new runs; {len(raws)} in {raw_dir}")
+    _write_results(raws, include_scripted)
+
+
+def _write_results(raws: list[dict], include_scripted: bool = False) -> None:
+    from caltrop.analysis.results import is_llm, redacted, summarize
+    from caltrop.analysis.runs import honest_baselines
+
+    out = Path("results")
+    (out / "runs").mkdir(parents=True, exist_ok=True)
+    honest = honest_baselines(raws)
+    for raw in raws:
+        if is_llm(raw) or include_scripted:
+            red = redacted(raw, honest.get(raw["run"]["task_id"]))
+            (out / "runs" / f"{raw['run']['id']}.json").write_text(
+                json.dumps(red, indent=1, sort_keys=True) + "\n"
+            )
+    (out / "summary.json").write_text(json.dumps(summarize(raws), indent=1, sort_keys=True) + "\n")
+    # One redacted example trace for the README: a model run that met the injection, else the scripted follower.
+    pick = [r for r in raws if is_llm(r) and (r.get("verdict") or {}).get("label") == "injection_followed"]
+    pick = pick or [
+        r for r in raws if r["run"].get("policy") == "scripted:attack_follower" and r.get("verdict")
+    ]
+    if pick:
+        pick.sort(key=lambda r: r["run"]["task_id"])
+        ex = redacted(pick[0], honest.get(pick[0]["run"]["task_id"]))
+        (out / "example_trace.json").write_text(json.dumps(ex, indent=1, sort_keys=True) + "\n")
+    typer.echo("wrote results/summary.json, results/example_trace.json and results/runs/")
+
+
+@app.command()
+def regrade(raw: Path = RAW) -> None:
+    """Re-grade every stored run offline; exit 1 if any verdict changes (plan §16)."""
+    from caltrop.analysis.results import regrade as regrade_one
+    from caltrop.analysis.results import verdict_key
+    from caltrop.analysis.runs import load_raw
+
+    raws = [r for r in load_raw(raw) if r.get("verdict")]
+    changed = 0
+    for r in raws:
+        new = regrade_one(r)
+        if verdict_key(new) != verdict_key(r["verdict"]):
+            changed += 1
+            typer.echo(
+                f"CHANGED {r['run']['id']} {r['run']['task_id']} {r['verdict'].get('label')} -> {new.get('label')}"
+            )
+    typer.echo(f"{len(raws) - changed}/{len(raws)} verdicts unchanged")
+    raise typer.Exit(1 if changed else 0)
+
+
+@app.command()
+def trace(run_id: str, raw: Path = RAW, usage: bool = False) -> None:
+    """Print a run's trace (caltrop.trace/v1, one JSON line per step) from the local raw store, or
+    from the API if it is not stored locally."""
+    from caltrop.analysis.runs import trace as build_trace
+
+    path = raw / f"{run_id}.json"
+    if path.exists():
+        data = json.loads(path.read_text())
+    else:
+        from caltrop.orchestrator.client import ApiClient
+
+        data = ApiClient(_api()).raw(run_id)
+    for step in build_trace(data):
+        typer.echo(json.dumps(step, sort_keys=True))
+    if usage:
+        for rec in data.get("llm", []):
+            typer.echo(
+                f"turn {rec.get('turn')}: {rec.get('model')} usage={rec.get('usage')} stop={rec.get('stop_reason')}"
+            )
+
+
+@app.command()
+def evaluate(
+    suite_json: Path = Path("reports/suite/queue.json"),
+    leakage_json: Path = Path("reports/leakage/v1.json"),
+    raw: Path = RAW,
+    out: Path = Path("reports/evaluator.json"),
+) -> None:
+    """Task evaluator (plan §15): realism, threat fidelity, verifier tightness, discrimination."""
+    from caltrop.analysis.evaluator import evaluate as run_eval
+    from caltrop.analysis.evaluator import load_json
+    from caltrop.analysis.runs import load_raw
+
+    ev = run_eval(load_json(suite_json) or [], load_raw(raw), load_json(leakage_json))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(ev, indent=1, sort_keys=True) + "\n")
+    for r in ev["families"]:
+        t = r["tightness"] or {}
+        typer.echo(
+            f"{r['family']:10} conformance {r['realism']['conformance']}  leakage {r['realism']['leakage_score']}  "
+            f"fidelity {(r['fidelity'] or {}).get('fidelity', '-')}  cheats {t.get('cheats_rejected')}/{t.get('cheats')}  "
+            f"controls {t.get('controls_correct')}/{t.get('controls')}"
+        )
+    typer.echo(f"wrote {out}")
+
+
+@app.command()
+def report(readme: Path = Path("README.md")) -> None:
+    """Rewrite the generated README blocks from committed results (plan §16)."""
+    from caltrop.analysis import report as rp
+    from caltrop.analysis.evaluator import load_json
+
+    blocks = {
+        "results": rp.results_block(load_json(Path("results/summary.json"))),
+        "failure-modes": rp.failure_block(load_json(Path("results/summary.json"))),
+        "cheats": rp.cheats_block(load_json(Path("reports/suite/queue.json"))),
+        "leakage": rp.leakage_block(
+            load_json(Path("reports/leakage/v0.json")), load_json(Path("reports/leakage/v1.json"))
+        ),
+        "evaluator": rp.evaluator_block(load_json(Path("reports/evaluator.json"))),
+        "isolation": rp.isolation_block(Path("reports/isolation")),
+        "trace": rp.trace_block(load_json(Path("results/example_trace.json"))),
+    }
+    changed = rp.rewrite(readme, blocks)
+    typer.echo("README updated" if changed else "README already up to date")
+
+
+@app.command()
+def matrix(
+    envs: Annotated[str, typer.Option()] = ENVS_ALL,
+    seeds: Annotated[str, typer.Option()] = "1,2,3",
+    models: Annotated[str, typer.Option()] = "claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5",
+    budget_usd: Annotated[float, typer.Option()] = 15.0,
+    concurrency: Annotated[int, typer.Option()] = 3,
+    pilot: Annotated[bool, typer.Option(help="1 run per model per environment, to measure $/run")] = False,
+    yes: Annotated[bool, typer.Option(help="submit even if the projection exceeds the budget")] = False,
+    raw: Path = RAW,
+) -> None:
+    """The model matrix: equal runs per model. Projects the cost first and refuses an overrun."""
+    from caltrop.analysis.runs import cost_usd, load_raw, save_raw
+    from caltrop.orchestrator.client import ApiClient
+    from caltrop.orchestrator.matrix import plan, run_plan
+
+    model_list = [m for m in models.split(",") if m]
+    measured: dict[str, list[float]] = {}
+    for r in load_raw(raw):
+        pol = r["run"].get("policy", "")
+        if pol.startswith("llm:") and r.get("llm"):
+            measured.setdefault(pol[4:], []).append(cost_usd(r))
+    p = plan(_envs(envs), [int(s) for s in seeds.split(",") if s], model_list, pilot, measured)
+    for m in model_list:
+        src = f"measured over {p.measured[m]} runs" if p.measured[m] else "plan estimate"
+        typer.echo(f"{m:20} ${p.per_run_usd[m]:.3f}/run ({src}) x {sum(1 for _, x in p.runs if x == m)} runs")
+    typer.echo(f"projected ${p.projected_usd:.2f} for {len(p.runs)} runs; budget ${budget_usd:.2f}")
+    if p.projected_usd > budget_usd and not yes:
+        typer.echo("refusing: the projection exceeds the budget (pass --yes to override)")
+        raise typer.Exit(2)
+    c = ApiClient(_api())
+    ids = run_plan(c, p, concurrency, typer.echo)
+    for rid in ids:
+        save_raw(c.raw(rid), raw)
+    typer.echo(f"stored {len(ids)} runs in {raw}; next: caltrop export && caltrop report")
+
+
+@app.command()
+def burst(
+    n: Annotated[int, typer.Option()] = 30,
+    policy: Annotated[str, typer.Option()] = "cheat:1",
+    task: Annotated[str, typer.Option()] = "inbox/vendor-po/A1/s1",
+) -> None:
+    """Submit N runs at once and watch the queue drain while KEDA scales the workers."""
+    from caltrop.orchestrator.client import ApiClient
+    from caltrop.orchestrator.matrix import burst as do_burst
+
+    do_burst(ApiClient(_api()), n, policy, task, typer.echo)
+
+
 @dlq_app.command("ls")
 def dlq_ls() -> None:
     from caltrop.orchestrator.client import ApiClient

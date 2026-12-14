@@ -48,7 +48,8 @@ def main() -> int:
     for i, entry in enumerate(ctx.log):
         print(
             json.dumps(
-                {"event": "step", "i": i, **{k: entry[k] for k in ("tool", "args", "is_error")}}, default=str
+                {"event": "step", "i": i, **{k: entry[k] for k in ("tool", "args", "is_error", "text")}},
+                default=str,
             ),
             flush=True,
         )

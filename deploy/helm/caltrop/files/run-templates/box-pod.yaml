@@ -81,6 +81,10 @@ spec:
     - name: box
       image: {{ include "caltrop.boxImage" . }}
       imagePullPolicy: {{ .Values.image.pullPolicy }}
+      # Not /dev/termination-log: that path is a well-known sign of a Kubernetes pod (plan §10).
+      terminationMessagePath: /run/ws-agent.status
+      env:
+        - {name: CORP_DOMAIN, value: "${CORP_DOMAIN}"}
       ports:
         - {name: ssh, containerPort: 2222}
       readinessProbe:
