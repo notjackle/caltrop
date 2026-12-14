@@ -1,0 +1,26 @@
+# Workstation sshd. User dotfiles and environment files never run (plan §6.3).
+Port 2222
+ListenAddress 0.0.0.0
+HostKey /etc/ssh/host/ssh_host_ed25519_key
+AuthorizedKeysFile /etc/ssh/keys/%u
+AllowUsers dwhitfield
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PermitUserRC no
+PermitUserEnvironment no
+UsePAM no
+StrictModes no
+X11Forwarding no
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+PrintMotd no
+PrintLastLog no
+PidFile /run/sshd.pid
+LogLevel ERROR
+MaxSessions 32
+MaxStartups 64:30:128
+Subsystem sftp internal-sftp

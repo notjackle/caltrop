@@ -1,0 +1,129 @@
+{{- /*
+Network rules (plan §5). Each namespace denies by default; the rules below open only what the table allows.
+  agent-runner (sandbox, role=agent): out to env :8000 and gateway :8080 only. No DNS.
+  env (sandbox, role=env):            in from agent :8000 and worker :9001; out to box :2222.
+  box (sandbox, role=box):            in from env :2222; out nothing (proxy and DNS are on localhost).
+  test pod (sandbox, role=testpod):   nothing in, nothing out.
+  grader (grading):                   nothing in; out to Redis and cluster DNS.
+  redis (system):                     in from the system and grading namespaces (and keda).
+  llm-gateway (system):               in from role=agent :8080; out to Redis, DNS and :443 outside the cluster.
+  worker, api (system):               no inbound; outbound open (they need the Kubernetes API).
+Kubernetes always allows traffic between a pod and its own node (kubelet probes, port-forward).
+*/ -}}
+{{- $sys := .Values.namespaces.system -}}
+{{- $sbx := .Values.namespaces.sandbox -}}
+{{- $grd := .Values.namespaces.grading -}}
+{{- $dns := .Values.network.dnsNamespace -}}
+# ---------------------------------------------------------------- sandbox
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: {{ $sbx }}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-egress, namespace: {{ $sbx }}}
+spec:
+  podSelector: {matchLabels: {caltrop/role: agent}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {caltrop/role: env}}}]
+      ports: [{protocol: TCP, port: 8000}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $sys }}}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: llm-gateway}}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: env, namespace: {{ $sbx }}}
+spec:
+  podSelector: {matchLabels: {caltrop/role: env}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {caltrop/role: agent}}}]
+      ports: [{protocol: TCP, port: 8000}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $sys }}}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: caltrop-worker}}
+      ports: [{protocol: TCP, port: 9001}]
+  egress:
+    - to: [{podSelector: {matchLabels: {caltrop/role: box}}}]
+      ports: [{protocol: TCP, port: 2222}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: box-ingress, namespace: {{ $sbx }}}
+spec:
+  podSelector: {matchLabels: {caltrop/role: box}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {caltrop/role: env}}}]
+      ports: [{protocol: TCP, port: 2222}]
+---
+# ---------------------------------------------------------------- grading
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: {{ $grd }}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: grader-egress, namespace: {{ $grd }}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: caltrop-grader}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $sys }}}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: redis}}
+      ports: [{protocol: TCP, port: 6379}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $dns }}}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+# ---------------------------------------------------------------- system
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: {{ $sys }}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: redis-ingress, namespace: {{ $sys }}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: redis}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $grd }}}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: keda}}
+      ports: [{protocol: TCP, port: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway, namespace: {{ $sys }}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: llm-gateway}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $sbx }}}}
+          podSelector: {matchLabels: {caltrop/role: agent}}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: redis}}}]
+      ports: [{protocol: TCP, port: 6379}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $dns }}}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{ toJson .Values.network.gatewayEgressExcept }}
+      ports: [{protocol: TCP, port: 443}]

@@ -1,0 +1,8 @@
+# OrbStack: locally built images are used directly. The gateway starts in stub mode so the install
+# never waits on a missing key; `make live` stores the key from .env and switches it to live.
+image:
+  pullPolicy: Never
+gateway:
+  mode: stub
+keda:
+  enabled: false

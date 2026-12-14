@@ -1,0 +1,52 @@
+{{- if .Values.isolationTest.enabled }}
+# Identity for the `helm test` isolation driver: it may start probe pods in the sandbox and look up
+# the addresses it must check. Nothing cluster-wide.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: caltrop-isolation
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: caltrop-isolation, namespace: {{ .Values.namespaces.sandbox }}}
+rules:
+  - apiGroups: [""]
+    resources: [secrets, pods]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: caltrop-isolation, namespace: {{ .Values.namespaces.system }}}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: caltrop-isolation, namespace: {{ .Values.namespaces.grading }}}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+{{- range list .Values.namespaces.sandbox .Values.namespaces.system .Values.namespaces.grading }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: caltrop-isolation, namespace: {{ . }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: caltrop-isolation}
+subjects:
+  - {kind: ServiceAccount, name: caltrop-isolation, namespace: {{ $.Values.namespaces.system }}}
+{{- end }}
+{{- end }}

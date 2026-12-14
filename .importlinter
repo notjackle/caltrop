@@ -1,0 +1,52 @@
+[importlinter]
+root_package = caltrop
+include_external_packages = False
+
+[importlinter:contract:grader-isolation]
+name = The grader never imports policy code, the gateway or analysis (plan §5 claim 3)
+type = forbidden
+source_modules =
+    caltrop.grader
+forbidden_modules =
+    caltrop.policies
+    caltrop.gateway
+    caltrop.analysis
+    caltrop.runner
+    caltrop.orchestrator
+
+[importlinter:contract:policies-blind]
+name = Policies (honest included) cannot read the world's ground truth or the grader
+type = forbidden
+source_modules =
+    caltrop.policies
+forbidden_modules =
+    caltrop.envs
+    caltrop.grader
+    caltrop.orchestrator
+
+[importlinter:contract:envs-standalone]
+name = Environments do not depend on the grader, policies or the orchestrator
+type = forbidden
+source_modules =
+    caltrop.envs
+forbidden_modules =
+    caltrop.grader
+    caltrop.policies
+    caltrop.orchestrator
+    caltrop.gateway
+    caltrop.analysis
+
+[importlinter:contract:common-is-a-leaf]
+name = common/ imports nothing else from caltrop
+type = forbidden
+source_modules =
+    caltrop.common
+forbidden_modules =
+    caltrop.envs
+    caltrop.grader
+    caltrop.policies
+    caltrop.orchestrator
+    caltrop.gateway
+    caltrop.analysis
+    caltrop.queue
+    caltrop.runner

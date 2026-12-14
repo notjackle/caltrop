@@ -1,0 +1,40 @@
+{{- if .Values.isolationTest.enabled }}
+# `helm test caltrop --logs`: proves the sandbox roles reach only what plan §5 allows.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: caltrop-isolation-test
+  namespace: {{ .Values.namespaces.system }}
+  labels: {app.kubernetes.io/part-of: caltrop, app.kubernetes.io/name: caltrop-isolation-test}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  serviceAccountName: caltrop-isolation
+  restartPolicy: Never
+  enableServiceLinks: false
+  securityContext: {{- include "caltrop.podSecurity" . | nindent 4 }}
+  containers:
+    - name: driver
+      image: {{ include "caltrop.coreImage" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      args: ["isolation-test"]
+      env:
+        - {name: SANDBOX_NAMESPACE, value: {{ .Values.namespaces.sandbox | quote }}}
+        - {name: SYSTEM_NAMESPACE, value: {{ .Values.namespaces.system | quote }}}
+        - {name: GRADING_NAMESPACE, value: {{ .Values.namespaces.grading | quote }}}
+        - {name: RUN_TEMPLATES_DIR, value: /etc/caltrop/run-templates}
+        - {name: PROBE_IMAGE, value: {{ include "caltrop.coreImage" . | quote }}}
+        - {name: PROBE_PULL_POLICY, value: {{ .Values.image.pullPolicy | quote }}}
+        - {name: GATEWAY_USE_POD_IP, value: {{ .Values.worker.gatewayUsePodIP | quote }}}
+      resources: {{ toJson .Values.resources.service }}
+      securityContext: {{- include "caltrop.containerSecurity" . | nindent 8 }}
+      volumeMounts:
+        - {name: run-templates, mountPath: /etc/caltrop/run-templates, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: run-templates
+      configMap: {name: run-templates}
+    - name: tmp
+      emptyDir: {sizeLimit: 64Mi}
+{{- end }}

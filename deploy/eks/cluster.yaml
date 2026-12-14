@@ -1,0 +1,32 @@
+# One-off EKS proof cluster (plan §19 Day 4, §20). Create: make eks-up. Delete: make eks-down.
+# Cost while up: about $0.25/hour (control plane $0.10/h, 2 x t4g.medium, public IPv4, disks).
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: caltrop
+  region: us-east-1
+  version: "1.36"
+  tags:
+    project: caltrop
+    delete-after: "same-day"   # a reminder for anyone looking at the bill
+vpc:
+  nat:
+    gateway: Disable           # a NAT gateway costs $0.045/h; nodes use public subnets instead
+addons:
+  - name: vpc-cni
+    # NetworkPolicy enforcement in the VPC CNI (needs CNI >= 1.14 and AL2023 nodes).
+    configurationValues: '{"enableNetworkPolicy":"true"}'
+  - name: coredns
+  - name: kube-proxy
+managedNodeGroups:
+  - name: arm
+    instanceType: t4g.medium   # arm64, like the images built on the Mac
+    amiFamily: AmazonLinux2023
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 2
+    volumeSize: 30
+    privateNetworking: false
+    disablePodIMDS: true       # pods cannot reach the node's cloud metadata endpoint (169.254.169.254)
+    tags:
+      project: caltrop

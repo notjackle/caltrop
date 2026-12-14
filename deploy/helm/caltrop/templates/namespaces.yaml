@@ -1,0 +1,13 @@
+{{- range $ns, $level := dict .Values.namespaces.system "restricted" .Values.namespaces.grading "restricted" .Values.namespaces.sandbox "baseline" }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    app.kubernetes.io/part-of: caltrop
+    pod-security.kubernetes.io/enforce: {{ $level }}
+    pod-security.kubernetes.io/enforce-version: latest
+  annotations:
+    helm.sh/resource-policy: keep
+{{- end }}

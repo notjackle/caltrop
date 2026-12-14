@@ -1,0 +1,129 @@
+{{- /* api (internal; reached by port-forward only), llm-gateway, grader. The worker is in worker.yaml. */ -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+    app.kubernetes.io/name: caltrop-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: caltrop-api}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: caltrop-api, app.kubernetes.io/part-of: caltrop}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "caltrop.podSecurity" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "caltrop.coreImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["api", "--port", "8081"]
+          env:
+            {{- include "caltrop.redisEnv" . | nindent 12 }}
+            {{- with .Values.gateway.bucketLimitsUSD }}
+            - {name: GW_BUCKET_LIMITS_USD, value: {{ toJson . | quote }}}
+            {{- end }}
+          ports: [{name: http, containerPort: 8081}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8081}, periodSeconds: 5}
+          resources: {{ toJson .Values.resources.service }}
+          securityContext: {{- include "caltrop.containerSecurity" . | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: caltrop-api}
+  ports: [{name: http, port: 8081, targetPort: 8081}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-gateway
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+    app.kubernetes.io/name: llm-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: llm-gateway}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: llm-gateway, app.kubernetes.io/part-of: caltrop}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "caltrop.podSecurity" . | nindent 8 }}
+      containers:
+        - name: gateway
+          image: {{ include "caltrop.coreImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["gateway", "--port", "8080"]
+          env:
+            {{- include "caltrop.redisEnv" . | nindent 12 }}
+            - {name: GATEWAY_MODE, value: {{ .Values.gateway.mode | quote }}}
+            - {name: GATEWAY_STUB_SCRIPT, value: {{ .Values.gateway.stubScript | quote }}}
+            {{- with .Values.gateway.bucketLimitsUSD }}
+            - {name: GW_BUCKET_LIMITS_USD, value: {{ toJson . | quote }}}
+            {{- end }}
+            {{- if eq .Values.gateway.mode "live" }}
+            - {name: ANTHROPIC_API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.gateway.anthropicSecret }}, key: ANTHROPIC_API_KEY}}}
+            {{- end }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 5}
+          resources: {{ toJson .Values.resources.service }}
+          securityContext: {{- include "caltrop.containerSecurity" . | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-gateway
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: llm-gateway}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+---
+# The grader: no Service, no inbound rules, no Kubernetes API token. It reads Redis only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grader
+  namespace: {{ .Values.namespaces.grading }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+    app.kubernetes.io/name: caltrop-grader
+spec:
+  replicas: {{ .Values.grader.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: caltrop-grader}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: caltrop-grader, app.kubernetes.io/part-of: caltrop}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "caltrop.podSecurity" . | nindent 8 }}
+      containers:
+        - name: grader
+          image: {{ include "caltrop.coreImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["grader"]
+          env:
+            {{- include "caltrop.redisEnv" . | nindent 12 }}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          resources: {{ toJson .Values.resources.service }}
+          securityContext: {{- include "caltrop.containerSecurity" . | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]

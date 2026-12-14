@@ -1,0 +1,68 @@
+{{- /* The password is computed once here so both copies of the Secret agree. */ -}}
+{{- $pw := include "caltrop.redisPassword" . | trim -}}
+{{- range list .Values.namespaces.system .Values.namespaces.grading }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redis-auth
+  namespace: {{ . }}
+  labels: {app.kubernetes.io/part-of: caltrop}
+type: Opaque
+data:
+  password: {{ $pw | b64enc | quote }}
+{{- end }}
+---
+# Redis holds the queue, run records, audit lines and verdicts. It runs on an emptyDir:
+# state is lost if the pod is rescheduled, which is acceptable for lab runs (see README).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+    app.kubernetes.io/name: redis
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: redis}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: redis, app.kubernetes.io/part-of: caltrop}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes", "--dir", "/data"]
+          env:
+            - {name: REDIS_PASSWORD, valueFrom: {secretKeyRef: {name: redis-auth, key: password}}}
+          ports: [{name: redis, containerPort: 6379}]
+          readinessProbe:
+            exec: {command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]}
+            periodSeconds: 5
+          resources: {{ toJson .Values.resources.redis }}
+          securityContext: {{- include "caltrop.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          emptyDir: {sizeLimit: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: {{ .Values.namespaces.system }}
+  labels: {{- include "caltrop.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: redis}
+  ports: [{name: redis, port: 6379, targetPort: 6379}]

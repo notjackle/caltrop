@@ -1,0 +1,6 @@
+{
+ "failure_modes": [],
+ "note": "Exploratory: small samples. Counts are raw; intervals are Wilson 95%.",
+ "rows": [],
+ "schema": "caltrop.summary/v1"
+}

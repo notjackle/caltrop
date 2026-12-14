@@ -1,0 +1,60 @@
+# Defaults. Cluster-specific files: values-orbstack.yaml, values-kind.yaml, values-eks.yaml.
+
+namespaces:
+  system: caltrop-system     # api, redis, worker, llm-gateway   (Pod Security: restricted)
+  grading: caltrop-grading   # grader only                       (Pod Security: restricted)
+  sandbox: caltrop-sandbox   # per-run pods                      (Pod Security: baseline; box needs root)
+
+image:
+  registry: ""               # e.g. ghcr.io/<owner>; empty = local images
+  core: caltrop/core
+  box: caltrop/box
+  tag: dev
+  pullPolicy: IfNotPresent
+
+redis:
+  image: redis:8
+  password: ""               # empty: generated once and kept across upgrades
+
+worker:
+  replicas: 1
+  maxReplicas: 4
+  slots: 2                   # concurrent runs per worker pod
+  chaosEnabled: false        # honour chaos flags on submitted runs (make chaos)
+  gatewayUsePodIP: false     # pass the gateway pod IP instead of its ClusterIP to agent Jobs
+
+grader:
+  replicas: 1
+
+gateway:
+  mode: stub                 # stub: scripted replies, no key, $0.  live: forwards to the Claude API
+  stubScript: explore
+  anthropicSecret: anthropic # Secret in the system namespace with key ANTHROPIC_API_KEY (live mode)
+  bucketLimitsUSD: {}        # e.g. {"dev": 6, "eval": 17, "content": 3}; empty = built-in limits
+
+keda:
+  enabled: false
+  lagCount: "2"
+  activationLagCount: "1"
+
+network:
+  # The gateway may reach port 443 anywhere except these ranges (cluster, private and link-local).
+  gatewayEgressExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 169.254.0.0/16
+  dnsNamespace: kube-system
+
+isolationTest:
+  enabled: true
+
+resources:
+  service: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+  redis: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+  env: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 256Mi}}
+  agent: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 256Mi}}
+  box: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+  proxy: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 256Mi}}
+  testpod: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
